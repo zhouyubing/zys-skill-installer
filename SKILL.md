@@ -1,0 +1,413 @@
+---
+name: zys-skill-installer
+description: |
+  从 GitHub 安装 Agent Skills 到 ~/.workbuddy/skills/ 的标准化工作流。
+  覆盖：仓库侦察、codeload 下载、静态安全审计（P0/P1/P2）、运行时依赖核查、
+  外部二进制与外部 API 兼容性判定、单一技能直装、多子技能集合的「归集目录」安装、
+  已装技能的上游同步更新、完整卸载回退。
+  触发词：安装技能 / 安装 skill / install skill / 安装这个技能 / 安装这组技能 /
+  install github skill / 从 github 装技能 / 归集技能文件夹 / 装某个外部命令行工具 / 更新已装技能。
+  当用户给出 github.com 的 skill 仓库链接并要求安装时使用。
+slug: zys-skill-installer
+display_name: 技能安装助手
+displayName: 技能安装助手
+description_zh: 技能安装助手：从GitHub安装、审计、更新与卸载Agent Skills的全流程助手：仓库侦察、codeload下载、安全审计分级、依赖核查、集合归集安装、上游同步与完整回退。
+description_en: Install, audit, update and cleanly uninstall Agent Skills from GitHub into ~/.workbuddy/skills, including collection grouping, dependency verification and rollback.
+display_name_en: ZYS Skill Installer
+slug: zys-skill-installer
+version: 1.7.0
+author: "周永三（izhouyongsan@agent.qq.com）"
+category: 开发工具
+tags: [skill-install, github, security-audit, provenance, junction, windows, uninstall]
+license: MIT
+agent_created: true
+---
+
+# 技能安装助手（ZYS Skill Installer）
+
+把 GitHub 上的 Agent Skills（单技能或含多个子技能的集合）安全装进
+`~/.workbuddy/skills/`。核心原则：**先审计、后安装；集合归集，但不在根目录建联接**。
+
+## 何时使用
+
+- 用户给出 `https://github.com/<owner>/<repo>` 并要求「安装 / 安装这个技能 / 安装这组技能」。
+- 仓库可能含 1 个或多个子技能（每个子技能是一个含 `SKILL.md` 的目录）。
+- 已装技能的上游更新、完整卸载回退、外部 CLI 工具落位、外部 API 能否复用本机 Key。
+
+## 环境前置（本机实测，5 条）
+
+1. **GitHub 要分域名看通道，不存在「整体通 / 不通」**（2026-10-24 两次实测）：
+
+   | 目标 | 默认通道（进程代理） | VPN `127.0.0.1:7899` |
+   | --- | --- | --- |
+   | `github.com`（主站 / `git clone` / `ls-remote`） | ⚠️ **不稳定，不可依赖**：串行 3 次可全失败，且错误形态各异（`CONNECT tunnel failed 502` / `schannel: server closed abruptly` / 超时） | ✅ 200 / 0.5s；`git ls-remote` 正常返回 |
+   | `codeload.github.com`（ZIP 包） | ✅ 200 / 1.4s | ✅ 200 / 0.93s |
+   | `raw.githubusercontent.com` | ✅ 200 / 1.25s | ✅ 200 / 0.16s |
+   | `api.github.com` / `objects.githubusercontent.com` | ✅ 200 / 404（404 属正常，无默认页） | ✅ |
+
+   → **装技能一律走 `codeload` ZIP，不用 `git clone`**：主站域名在默认通道不稳定，
+   而 codeload / raw / api 均正常——所以「下得了包」和「clone 得动」是两件事。
+   → **需要 git 协议时显式挂 VPN**（取 commit、比对上游都靠它）：
+     `HTTPS_PROXY=http://127.0.0.1:7899 git ls-remote <repo> refs/heads/<branch>`
+   → ⚠️ **结论有时效**：同一台机、相隔 20 分钟，两个会话对 `git ls-remote` 的结论可以相反
+   （一次成功、一次 3/3 失败）。**git 能不能用必须当场探测，禁止引用他人/上一轮结论。**
+   → **进程代理端口每会话都变**（实测 55506 → 61583 → 63068），任何写死端口的规则都会失效；
+   以 `env | grep -i proxy` 实值为准。VPN 端口 7899 相对稳定，但换节点后也要 `netstat` 复核。
+   → 侦察仓库主页用 `WebFetch`（走应用侧网络）；确需命令行访问主站时临时加 `-x http://127.0.0.1:7899`。
+   → 通用规则：**默认优先，失败再切 VPN**；已知境外服务（HuggingFace / Docker Hub / Google）**直接走 VPN**。
+   → **通道判定必须串行 + 单目标 + 重复 3–5 次，禁止并发批量测**——实测 12 线程并发经同一代理时
+   42 个请求全部 FAIL，串行重测几乎全 200，并发结果会彻底误导结论。
+   完整分域实测与端口表见 `~/.workbuddy/memory-topics/02-shell-and-env.md`。
+2. `Read` 工具路径与 Git Bash `/tmp` 不同 → 用 `pwd -W` 取 Windows 路径再 Read。
+3. **safe-delete** 会拦截 `rm -rf` 与 `Remove-Item`（非空目录与目录联接）→ 用 Python
+   `shutil.move` 到回收目录，或用 `is_junction` 判定后 `os.rmdir` 只删联接。
+4. `unzip` / `stat` / `find` / `md5sum` / `curl` 均已可用（2026-09-12 起）。若某条再次
+   `command not found`，退化用托管 Python 的 `zipfile` 解压、`wc -c` 校验。
+5. 本机有**三份 Python**，一律用托管 venv：
+   `~/.workbuddy/binaries/python/envs/default/Scripts/python.exe`（145 包）。
+   基础环境只有 pip、Store 别名会弹商店页。`python` 命令**能解析**，只是缺依赖——
+   所以表述为「必须指定 venv」，不要说成「没有 python」。
+
+> 懒人入口：本技能的 `run.sh` 已封装 venv 与自检，见文末。
+
+## 标准流程
+
+### 1. 侦察仓库
+
+`WebFetch` 仓库主页，确认：默认分支（main/master）、顶层结构、子技能数量、
+是否含 `scripts/` 等可执行代码、是否需要 API Key。
+
+**结构清点铁律（来自真实事故，详见 `references/pitfalls.md` 坑 4）**
+
+```bash
+ls -la                                   # 先看顶层全貌（含所有根级文件）
+find . -type f | sed 's|^\./||' | sort   # 以 . 为根，绝不漏
+```
+
+- **禁止用 `ls -d */` 推断包根目录**（它只匹配目录，会漏掉根级 `SKILL.md`）。
+- 命令报「文件不存在」时，**先怀疑自己路径写错**；凡以「某文件不存在」为前提的关键结论，必须二次确认。
+- **禁止用自建文件覆盖上游同名文件**；确需本机适配只能追加，`name` 须与上游一致。
+
+### 2. 下载并解压（codeload）
+
+```bash
+AUD="<当前工作空间>/00-临时处理/skill-audit-<repo>-$(date +%Y%m%d-%H%M)"
+mkdir -p "$AUD" && cd "$AUD"
+curl -sL -o skill.zip "https://codeload.github.com/<owner>/<repo>/zip/refs/heads/<branch>"
+wc -c skill.zip
+python -c "import zipfile; z=zipfile.ZipFile('skill.zip'); z.extractall('.'); print('entries', len(z.namelist()))"
+```
+
+临时区必须在**当前工作空间的 `00-临时处理/`**（不是 `/tmp`）：既符合空间落盘规则，
+也让第 5 步「校验后整体移入」的路径关系清晰、可回查。
+
+大文件（>30MB）走 `curl -C -` 断点续传，**不要用 `--retry -o`**（会截断已下进度，见坑 7）。
+
+### 3. 静态安全审计（外部仓库必做）
+
+对全部文件（重点 `.md`，以及任何 `.js/.py/.sh/.html/.css`）grep 四类，逐项判误报：
+
+| 类别 | 关键词（节选） |
+| --- | --- |
+| 命令执行 | `curl`/`wget` 管道 `bash`、`eval(`、`exec(`、`system(`、`subprocess`、`os.system`、`popen`、`rm -rf`、`chmod +x`、`sudo` |
+| 网络外送 | `fetch(`、`XMLHttpRequest`、`sendBeacon`、`axios`、`requests.(get\|post)`、`urllib`、`httpx`、`node-fetch` |
+| 凭据/密钥 | `api_key`、`secret`、`token`、`password`、`.env`、`private_key`、`sk-[A-Za-z0-9]`、`Bearer ` |
+| 破坏/提权/隐藏 | `rm -rf`、`unlink`、`shutil.rmtree`、`.ssh`、`.aws`、`nohup`、`2>/dev/null`、`base64 -d`、`atob(` |
+
+**评级口径**：**P0** 高危 → 强烈劝阻、停止安装；**P1** 需确认 → 列明影响面、等用户拍板；
+**P2** 安全 → 直接装。
+
+> 局限：grep 只覆盖已知形态。**含真实 JS/HTML 时必须逐文件 Read**，确认无外送、无 eval、无隐藏行为。
+
+### 4. 依赖与兼容性核查（含脚本的技能必做）
+
+**第一步先跑只读预检**（不改任何东西，20 秒内出结论）：
+
+```bash
+bash run.sh deps --skill <目标技能>     # 加 --fast 跳过浏览器真实启动；--json 供程序读
+```
+
+它回答四个问题：**哪些依赖能复用 / 哪些要新装 / 预计新增多少体积 / 有没有版本打架风险**。
+核心是 **revision 级比对**——不看「浏览器装没装」，看缓存里的 chromium revision 是否等于包期望值；
+不一致会在装 node 依赖时白下 400MB+。三条易错点见 `pitfalls.md` 坑 9–11
+（asyncio 清理噪音误判能力不可用 / 瘦身 ffmpeg 冒充通用 / revision 不匹配）。
+
+审计通过 ≠ 能跑。四类核查、外部二进制落位、外部 API 密钥复用判定，
+全部见 **`references/dependencies.md`**，其中三条硬要求先记住：
+
+- 依赖缺口写进**依赖状态表**（逐项 ✅/❌ + 影响面），不许只说「已安装完成」。
+- 冒烟测试 ≠ 端到端：必须用**真实样本**跑通上游主链路（只 `-v` 必漏）。
+- 外部 API 用**零成本端点探测**判定兼容性，不要先真调一次。
+
+### 5. 安装策略
+
+**原子落地（两种策略都适用）**：先在 `<当前工作空间>/00-临时处理/skill-audit-<repo>-<时间戳>/`
+完成下载、解压、审计、校验，**通过后再整体移入** `~/.workbuddy/skills/`。
+不要直接往目标目录里写——目录监听会看到「目录已存在但 `SKILL.md` 未就位」的中间态，技能面板闪现空条目。
+
+**单一独立技能** → 直接复制到 `~/.workbuddy/skills/<skill-name>/`。
+
+**多子技能集合** → **归集目录方案**：
+
+1. 建归集文件夹：`~/.workbuddy/skills/<GroupName>/`（如 `baoyu-skills`、`Career-Skills-Factory`）。
+2. 用 Python `shutil.copytree` 把每个子技能目录（含 `SKILL.md`）复制进去。
+   - 根级 `SKILL.md`（工厂/总控类）需「包一层」：`GroupName/<name>/SKILL.md` + 其 `references/`。
+   - 跳过重复子集（如 `examples/` 是某套件的子集）。
+3. **到此为止——绝不在 skills 根目录为子技能建 junction / 符号链接。**
+
+**先定形态：集合有两种合法结构，二选一，不要混用**
+
+| 形态 | 结构特征 | 注册结果 | 适用判据 |
+| --- | --- | --- | --- |
+| **并列型** | 归集目录**无**组级 `SKILL.md` | 每个子技能各自注册，用户按名点名 | 子技能彼此独立、名字自带辨识度、用户会直接点 `/技能名` |
+| **路由型** | 归集目录**有**组级 `SKILL.md`（含模块决策表），子模块**无 frontmatter** | **只注册一个入口**，子模块作为文档按需 `Read` | 子模块同属一个产品/品牌，用户不该关心内部路由 |
+
+判据一句话：**用户需要「点菜」用并列型，只需要「报需求」用路由型。**
+
+路由型实例（`ima-skills/`，来自 SkillHub）：对外名「腾讯ima」，组级 `SKILL.md` 用模块决策表
+把意图路由到 `notes/SKILL.md` 或 `knowledge-base/SKILL.md`；两个子模块**没有 frontmatter**，
+是纯模块文档，本就**不该**被注册成技能。
+
+⚠️ **不要把路由型误当缺陷去「修」**：把组级 `SKILL.md` 改名成 `README.md` 会让路由失效，
+并把两个无 frontmatter 的模块文档暴露成技能（面板多出 `notes`、`knowledge-base` 两条噪音）。
+路由型的固有代价——子模块不能单独启停、不能被 `/子模块名` 直调——**正是它换取「用户只需记一个名字」的代价**，属设计取舍。
+
+> **为什么不能建联接（坑 8，2026-10-24 实证）**：客户端 `scanSkillsDirectory` 会**递归最多 5 层**，
+> 并把 junction 当目录跟随。根目录建了 junction 后，同一技能被两条路径各发现一次
+> （`skills\<name>\SKILL.md` 与 `skills\<group>\<name>\SKILL.md`），且去重只按 `filePath`、
+> 按 name 去重时对同批次放行 → **面板出现重复卡片**。
+> 归集目录本身就能被递归发现，`name` 取自 frontmatter，与目录名无关，联接毫无必要。
+> 曾为 49 个联接付出 49 张重复卡片的代价，全部删除后恢复单条。
+
+**归集目录命名（坑 1）**：Windows 路径大小写不敏感，归集名不得与任一子技能名
+「大小写不敏感相等」（如 `career-skill-factory` vs `Career-Skills-Factory` 会被视为同一路径）。
+
+### 6. 校验
+
+```bash
+# a) 结构可达：每个子技能经归集目录可读到 SKILL.md
+for d in ~/.workbuddy/skills/<GroupName>/*/; do [ -f "$d/SKILL.md" ] && echo "OK $(basename $d)" || echo "FAIL $d"; done
+
+# b) 无重复注册：同一 name 只应有一条
+python -c "import json,collections,os;d=json.load(open(os.path.expanduser('~/.workbuddy/.skill-list-cache.json'),encoding='utf-8'));c=collections.Counter(r['name'] for r in d['results']);print([k for k,v in c.items() if v>1] or '无重名')"
+```
+
+### 7. 留痕与清理（装完必做，缺一即视为未完成）
+
+**同一件事只写一处，别处放指针。** 四份产物分工：
+
+| 产物 | 位置 | 写什么 | 命令 |
+| --- | --- | --- | --- |
+| **来源登记卡** | `<目标技能>/.skill-origin.json`（与目标 `SKILL.md` 同级） | 仓库 / 分支 / **commit** / 安装时刻 / 文件数 / SHA256 | `run.sh origin --skill <名> --repo <url>` |
+| **安全审计报告** | 按 1–6 档判定（见 `references/artifact-placement.md`） | P0/P1/P2、四类命中、依赖状态表 | `run.sh audit --skill <名> --verdict P2` |
+| **安装记录** | **与审计报告同目录**，同名不同缀 | 每次 install / update / uninstall 追加一条 | `run.sh record --skill <名> --action install` |
+| **时间线指针** | `~/.workbuddy/memory/YYYY-MM-DD.md` | **一行**：动作 + commit + 报告路径 | 手写 |
+
+> **归集型技能会多一层组名子目录**：技能位于 `skills/<Group>/<name>` 时，报告与记录落到
+> `<基准目录>/<Group>/`（如 `01-安装配置/huashu-skills/`）；单一技能不建这一层。
+> 档 1（`--dir`）/ 档 2（`config.json auditDir`）**不叠层**——显式意图优先。
+
+- **归集细分（v1.4.0）**：技能装在 `skills/<GroupName>/<name>/` 时，报告与记录自动落到
+  `<基准目录>/<GroupName>/`（如 `01-安装配置/huashu-skills/`）——**镜像磁盘的归集结构**。
+  单一技能（`skills/<name>/`）不受影响；`--dir` 与 `config.json auditDir` 显式指定时不叠层。
+  实现见 `resolve-artifact-dir.py` 的 `apply_group()`，`--skill` 传技能名或绝对路径均可。
+
+- **日志只写一行指针，不抄正文**：日志 30 天后要蒸馏进 `MEMORY.md` 并删旧文件，
+  机器字段（commit / SHA256）放进去会被压掉；真实数据在登记卡与报告里。
+- 报告与记录首行固定写**五个关联键**（目标技能 / 路径 / commit / 落位依据 / 发起空间）——
+  报告与目标技能分处两地，没有这行就无法互查。
+- 档 3 读自述文件时严格按客户端优先级：**`CODEBUDDY.md` > `.codebuddy/CODEBUDDY.md` > `AGENTS.md` > `README.md`**，
+  **互斥、只读命中的第一份**（前者存在则后者被完全遮蔽，跨文件合并会落进用户没在遵循的目录）。
+- `_audits/` 属本机产物：开源 / 上架时的**脱敏与排除统一由 `zys-skill-studio` 承担**，
+  本技能不重复把关（`.gitignore` 仅作兜底）。
+- 清理临时区：`shutil.rmtree('<工作空间>/00-临时处理/skill-audit-…')`，**确认已整体移入 skills 之后**再删。
+
+#### 7.1 使用指南（需求「装完会用」）
+
+安装收尾时**询问一次**：**「要不要生成<技能名>的本机使用指南？」**
+
+- 用户回答后把偏好写入 `config.json` 的 `guideAuto`（`true` 自动生成 / `false` 从不 / `null` 每次问），**之后不再重复问**；
+- 生成：`run.sh guide scaffold --skill <名>` → `<skill>-使用指南-<YYYYMMDD>.md`，与审计报告同目录；
+- 结构与依据标注见 `references/usage-guide.md`（7 段、≤120 行、每条标 `[实测]/[上游文档]/[推断]`）；
+- **只写上游没有的**（本机依赖现状、如何触发、已知坑、平台限制），上游已有的一律给指针；
+- 集合型/路由型只给**面板可见的入口**生成，不给子模块逐个生成。
+
+## 运维流程
+
+### 8. 完整卸载 / 回退
+
+**删文件 ≠ 撤销授权**：涉及云账号授权（OAuth / access_token）的技能，本地删文件不会让服务端授权失效。
+
+1. **先列清单给用户确认**（涉授权撤销，属对外动作）。
+2. **优先走技能自带 `uninstall.sh`**（内部调 `logout` 撤销服务端授权，是官方路径）。
+3. **独立复核**，不要只信脚本自报：`node <cli> logout` / `get-user-info` 应返回 `code:-103` 未登录。
+4. 技能目录与配置目录一并 `shutil.move` 到 `~/.workbuddy/_recycle/<name>_<时间戳>/`。
+5. 残留核查：技能库、`~/.<name>` 旧版目录、旧版全局命令、工作区临时产物。
+
+> 审计报告与安装记录**不随技能移动**（留痕应留存）；只需把它们的路径登记进 `_recycle` 清单。
+> 卸载动作本身用 `run.sh record --action uninstall` 追加一条，保证时间线完整。
+
+坑 5（脚本误报撤销失败）与坑 6（清理自动生成目录误删 `config.json` 导致授权失效）见 `references/pitfalls.md`。
+
+### 9. 更新已装技能（v1.2，命令化）
+
+**铁律：只更已装的、绝不覆盖用户自定义配置。**
+
+```bash
+R=~/.workbuddy/skills/zys-skill-installer/run.sh
+bash $R check  --skill <名>                 # 只检查：commit 级，零下载
+bash $R check  --all                        # 批量体检：只报告哪些落后
+bash $R check  --skill <名> --deep          # 深度：下载后给文件级差异
+bash $R update --skill <名>                 # 计划模式：打印覆盖/新增/本地独有，不写盘
+bash $R update --skill <名> --yes           # 执行：备份 → 覆盖 → 复验 → 记录 → 回写 commit
+bash $R update --group <GroupName> --yes    # 整组逐个更新 + 汇总表
+```
+
+**十条执行约束（已固化进脚本，不必每次人工重复判断）**
+
+| # | 约束 |
+| --- | --- |
+| 1 | 默认 **commit 级**判定；`--deep` 才下载做文件级比对 |
+| 2 | 无登记卡 / 无 commit / 上游不可达 → **报「无更新依据」并停止**，绝不猜仓库（自建技能即属此类） |
+| 3 | 本地有补丁或 `local_only` → **覆盖 + 打印补丁清单要求重施**，不做三方合并 |
+| 4 | 备份到 `~/.workbuddy/backups/<repo>-<时间戳>/`，**不自动清理**；`doctor` 超 10 份告警 |
+| 5 | `--force` 允许 commit 相同也重下（怀疑本地被改坏时） |
+| 6 | 组更新**串行**逐个 + 汇总表（已更新 / 已最新 / 无来源 / 失败） |
+| 7 | **不改 `version`**（尊重上游），只记「旧 commit → 新 commit」 |
+| 8 | 下载 / 解压失败 **零改动**；备份不成功即中止 |
+| 9 | 下载沿用「默认 → VPN」两次尝试；均失败时提示显式设置 `HTTPS_PROXY` |
+| 10 | `check` 只读；`update` 未加 `--yes` 只出计划 |
+
+**脚本未覆盖、必须人工核查的三件事**
+
+1. **技能目录外的配置**（`~/.baoyu-skills/<skill>/EXTEND.md`、`~/.baoyu-skills/.env`、
+   各技能 `_user_meta.json`）：更新前后取 `md5sum` 对比，确认零改动；
+2. **配置路径是否被上游改掉**：`grep` 新版脚本里的配置目录字面量，与备份版比对——
+   上游改路径会让用户配置**静默失效**，这是最隐蔽的坑；
+3. **集合差集**：列出「仓库有但本机未安装」的技能，供用户决定是否补装。
+
+**更新后自动写影响摘要**：若已存在使用指南，`update --yes` 会调用
+`guide impact` —— 仅资源/文档变更时只刷锚点 + 一行「用法不变」；含 `SKILL.md` / `scripts/` 时
+在指南正文插入「⚠️ 最近更新影响」（≤5 条）。**不重写全文**，需要重建时用 `guide refresh --rewrite`。
+
+**要不要跟的判断**：`BEHIND` 不等于必须更新。上游大改、或本地补丁较多时，先 `--deep` 看差异再决定。
+逐文件比对也可单独跑 `bash $R diff --local <本地> --repo <上游>`。
+锚点取法与三种落地路线的取舍见 `references/origin-registry.md`。
+
+## 能力边界（先说清能查到什么、查不到什么）
+
+**可获取**：身份（`name` / `display_name` / `slug` / `skillId` / `type` / `category`）、
+来源（`source` / `marketplaceSource` / `installedAt`，覆盖率低）、内容契约（`description` / `version` /
+`allowed-tools` / `examples`）、启停（`disable` / `disableModelInvocation` / `userInvocable` / `overrideKey`）、
+磁盘（文件数与体积、mtime、`installedContentHash`）。
+
+**不可获取（不要再试探）**：使用次数、调用历史、最近使用时间、成功率、触发方式（模型自调用 vs 用户显式）。
+原因：客户端不做技能级埋点；`audit-log/*.jsonl` 只有 `toolCallId`，无 skill 字段；
+`workbuddy.db` 11 张表无技能维度。**任何"统计某技能被用了多少次"的需求都必须当场否掉。**
+
+**三条可信度提醒**：`installedAt` 是"市场安装动作时间"，不等于当前副本落地时间（看 mtime）；
+`version` 是作者手写、常与 `plugin.json` 打架，**能拿 commit 时以 commit 为准**；
+`installedContentHash` 是目录级规范化哈希，单文件 sha256 无法复算。
+
+## 工具入口
+
+```bash
+R=~/.workbuddy/skills/zys-skill-installer/run.sh
+
+bash $R origin  --skill <名> --repo <url> --branch main --verdict P2   # 来源登记卡（自动取 commit）
+bash $R audit   --skill <名> --repo <url> --commit <hash> --verdict P2 # 安全审计报告
+bash $R record  --skill <名> --action install --commit <hash>          # 安装记录
+bash $R resolve --workspace "<cwd>" [--skill <名>]                  # 只判定落位（1–6 档；给 --skill 时叠加归集细分）
+bash $R check   --skill <名> | --all                                   # 检查更新（只读）
+bash $R update  --skill <名> [--yes]                                   # 执行更新（默认计划模式）
+bash $R guide   scaffold|refresh|impact|path --skill <名>               # 使用指南（生成/刷锚点/影响/路径）
+bash $R deps    --skill <名> [--fast] [--json]                         # 只读依赖预检（安装前跑）
+bash $R doctor                                                         # 七项自检
+bash $R diff    --local <本地> --repo <上游>                             # 逐文件 md5 比对
+bash $R help origin                                                    # 透传 --help
+```
+
+`run.sh` 顶部集中 `VENV_PY`、`SKILL_DIR` 两个变量，迁移只改这两行；未匹配子命令时兜底走主能力。
+三个写入子命令都支持 `--dry-run`（预演不落盘）与 `--dir`（强制落位）。
+要固定报告落位而不依赖探测，复制 `config.example.json` 为 `config.json` 并填 `auditDir` 绝对路径。
+
+## 用户偏好（周老师）
+
+- 集合统一归集到 `skills/<GroupName>/`，**不建根联接**；单一技能直接装根目录。
+- 安装前必须做安全审计并给 P0/P1/P2 结论；外部技能先出审计报告再装。
+- **审计报告与安装记录同目录、分文件**（`<skill>-安全审计报告-<日期>.md` / `<skill>-安装记录-<日期>.md`），
+  落位按 1–6 档判定；**来源登记卡 `.skill-origin.json` 随目标技能走**，不跟报告同处。
+- 更新时**只更已装的**，输出「仓库有但未安装」清单；禁止因更新导致已配置的 Key / 变量失效。
+- 破坏性操作先列清单、走 `_recycle/`，不做不可逆删除。
+
+## 参考与脚本
+
+| 文件 | 内容 |
+| --- | --- |
+| `references/pitfalls.md` | 坑 1–11 全量案例（每个都有症状 / 根因 / 铁律） |
+| `references/dependencies.md` | ⓿ 共享依赖预检（矩阵 + 三机制）／依赖核查／外部二进制落位／外部 API 探测 |
+| `references/artifact-placement.md` | 审计报告/安装记录放哪：1–6 档判定 + 归集细分、命名、首行关联键、固定政策 |
+| `references/origin-registry.md` | 来源登记卡字段、commit 锚点取法与校验、三种落地路线、可信度提醒 |
+| `references/usage-guide.md` | 使用指南：只写上游没有的、7 段模板、依据标注、生成门禁、更新影响分级 |
+| `scripts/resolve-artifact-dir.py` | 六档落位判定 + 归集细分（`--skill`），可单跑、可单测 |
+| `scripts/artifact-ops.py` | `origin` / `audit` / `record` 三个写入子命令 |
+| `scripts/probe-deps.py` | 只读依赖预检：revision 级比对、ffmpeg 编码器实测、npm/venv 扫描、体积估算 |
+| `scripts/update-skill.py` | 检查更新 / 执行更新（commit 级判定、备份、覆盖、复验、记录） |
+| `scripts/guide-ops.py` | 使用指南 `scaffold` / `refresh` / `impact` / `path` |
+| `scripts/diff-skills.py` | 本地与上游逐文件 md5 比对（可单独使用） |
+| `run.sh` | venv 封装 + 子命令分发 + 六项自检 |
+| `config.example.json` | 落位覆盖示例（复制为 `config.json` 生效） |
+| `_audits/` | 本机产物默认落位（**已被 `.gitignore` 排除，禁止随包分发**） |
+
+## 变更记录
+
+- **1.7.0（2026-11-28）**：**更新安全加固**——① `update-skill.py` 新增**平台安装守卫**：
+  若技能目录存在 `_skillhub_meta.json` / `_knot_meta.json`，直接拒绝本地替换（退出码 6，
+  在联网判定之前拦下），并提示去技能市场更新——本地替换会破坏平台元数据、且下次平台升级
+  会覆盖用户改动；② 覆盖阶段**保留本地状态**：`config.json`、`_audits/`、平台元数据文件
+  永不覆盖，复验时也不计入不一致；③ 与 `zys-skill-studio` v2.1.0 的版本自检联动——
+  自检只负责提示，真正执行更新仍走本技能的 `check` / `update`。
+
+- **1.6.0（2026-11-26）**：**可移植性改造**——`run.sh` 不再硬编码本机用户名，改为三层推导：
+  `WB_HOME="${WORKBUDDY_HOME:-$HOME/.workbuddy}"`，Python 解释器优先 `WORKBUDDY_PYTHON`，
+  缺失时回落 `command -v python3/python`；`BACKUPS_DIR` / `SKILLS_ROOT` / `CACHE` 全部改为
+  `$WB_HOME` 派生。换机器、换账户或交给他人使用时**零改动**即可运行（本机行为不变，已实测同一解释器）。
+  同步：`check_env` 报错提示改为引导设置环境变量；`SKILL.md` 的重名自检示例改用
+  `os.path.expanduser('~/.workbuddy/…')`；`scripts/diff-skills.py` 注释与
+  `references/dependencies.md` 的 junction 示例改为 `~/bin`（即 `%USERPROFILE%\bin`）；
+  `config.example.json` 增加路径推导说明。**`author` 字段保留联系邮箱**（周老师要求供用户联系，属有意保留项）。
+
+- **1.5.0（2026-10-26）**：新增**依赖预检**——`scripts/probe-deps.py` + `run.sh deps`（只读，不改任何东西）：
+  **revision 级比对**（chromium 缓存 revision vs 包期望，避免装 node 依赖时白下 400MB+）、
+  ffmpeg **按编码器实测**（`-encoders` 查 libx264/aac，不看文件在不在）、npm 全局 / venv / 各技能
+  `node_modules` 扫描与体积估算，输出「可复用 / 需新装 / 预计新增」结论；识别三类误判
+  （asyncio 清理噪音、瘦身 ffmpeg、revision 不匹配）并新增坑 9–11；
+  `references/dependencies.md` 增 ⓿ 节（共享依赖矩阵 + 三条判定机制）。
+- **1.4.0（2026-10-24）**：新增**归集细分**——六档定基准目录后，若技能装在 `skills/<GroupName>/<name>/`，
+  报告/记录/使用指南再追加一层 `<GroupName>/`（如 `01-安装配置/huashu-skills/`）；档 1/2（`--dir`、
+  `auditDir`）不叠层以尊重显式意图；不传 `--skill` 时行为与 1.3.0 完全一致。
+  `resolve-artifact-dir.py` 增 `--skill` 与 `apply_group()` / `find_skill_root()` / `group_of()`，
+  支持「目录名 ≠ frontmatter name」的定位；`artifact-ops.py`、`guide-ops.py` 全链路透传技能路径。
+  同步更新 `references/artifact-placement.md`。
+- **1.3.0（2026-10-24）**：新增**使用指南能力**——装完询问一次「要不要生成<技能名>的本机使用指南？」，
+  偏好写入 `config.json` 的 `guideAuto`；`run.sh guide scaffold/refresh/impact/path`；
+  7 段模板 + 强制依据标注（`[实测]/[上游文档]/[推断]`）+ **只写上游没有的**；
+  更新后自动分级写「⚠️ 最近更新影响」（资源变更只刷锚点，契约变更才插区块），不重写全文。
+- **1.2.0（2026-10-24）**：新增**更新能力**——`scripts/update-skill.py` + `run.sh check/update`：
+  commit 级判定（默认零下载）、`--deep` 文件级差异、计划模式默认不写盘、备份→覆盖→复验→记录→回写 commit、
+  `--all` 批量体检、`--group` 整组串行更新；**无登记卡 / 无 commit 直接报「无更新依据」**（自建技能免更新）；
+  本地补丁只提示重施不做三方合并；备份不自动清理，`doctor` 增第 7 项备份体量告警。
+- **1.1.0（2026-10-24）**：
+  **网络通道结论修正**——`github.com` 主站在默认代理通道**不稳定**（错误形态各异、跨会话结论可相反），
+  git 协议需显式挂 VPN，且代理端口每会话变化；**安装流程加「原子落地」**（先 `00-临时处理` 校验再移入）；
+  **新增来源登记与留痕体系**——`.skill-origin.json` 来源卡（commit 锚点）、安全审计报告、安装记录
+  （六档落位判定 + 五键关联头 + 记录随动作日期改名），安装日志改为**一行指针**；
+  新增 `references/artifact-placement.md`、`references/origin-registry.md`、
+  `scripts/resolve-artifact-dir.py`、`scripts/artifact-ops.py`、`config.example.json`、`.gitignore`、`_audits/`；
+  `run.sh` 扩为 `origin` / `audit` / `record` / `resolve` / `doctor` / `diff` / `help`；
+  **新增「能力边界」小节**（使用统计不可得，附三条可信度提醒）。
+- **1.0.0（2026-10-24）**：更名 `zys-skill-installer`（原名 `github-skill-collection-installer`），
+  补全 frontmatter；**修正集合安装方案：删除「在根目录建 junction」这一步**，新增坑 8；
+  **补充集合两种合法形态（并列型 / 路由型）及选择判据**，明确路由型的组级 `SKILL.md` 不得改名；
+  依赖/二进制/API 三节下沉至 `references/dependencies.md`，坑 1–7 汇总进 `references/pitfalls.md`；
+  新增 `run.sh`。

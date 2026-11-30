@@ -1,0 +1,7 @@
+{
+  "_comment": "本文件为示例。要固定报告落位，复制为 config.json 并填 auditDir 的绝对路径；留 null 表示走自动探测（1–6 档）。",
+  "_paths_note": "本技能不把本机路径写进配置：run.sh 用 WB_HOME=\"${WORKBUDDY_HOME:-$HOME/.workbuddy}\" 推导，Python 解释器可用 WORKBUDDY_PYTHON 覆盖（缺失时回落 python3/python）。改配置无法影响引导阶段，故路径走环境变量。",
+  "auditDir": null,
+  "_guideAuto_note": "guideAuto：true=安装后自动生成使用指南；false=从不生成；null=每次询问（默认）",
+  "guideAuto": null
+}

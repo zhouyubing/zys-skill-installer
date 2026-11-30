@@ -1,0 +1,7 @@
+# 本技能的本机产物与缓存，绝不随开源仓库/上架包分发
+_audits/*
+!_audits/README.md
+config.json
+__pycache__/
+*.pyc
+.DS_Store
