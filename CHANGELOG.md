@@ -96,6 +96,7 @@
 
 - **2026-11-26**：脱敏方案落地（8 处 → 1 处，5 处须改代码），移交本空间单独处理（`claim-collator` / `policy-analyzer` 移交 Insurance 空间）。
 - **2026-11-30**：补 README（GitHub 首页与用法说明，`ab13ab6`）。
+- **2026-12-04**：frontmatter 增 `visibility: open`（`license: MIT` 不变）。周老师口径：本技能为**开源许可**，当前仅以私有仓库做内部沉淀测试，**稳定版计划开源分发**。不升版本号。
 - **2026-12-04**：README 补作者信息段（`129dff2`）；`SKILL.md` 补建变更记录章节；补建本 CHANGELOG。
 
 ---

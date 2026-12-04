@@ -22,6 +22,7 @@ author_url: https://zhouyongsan.cn
 category: 开发工具
 tags: [skill-install, github, security-audit, provenance, junction, windows, uninstall]
 license: MIT
+visibility: open            # 开源许可：暂以私有仓库内部沉淀，稳定版计划开源分发
 agent_created: true
 ---
 
