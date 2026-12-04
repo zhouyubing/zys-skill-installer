@@ -12,6 +12,10 @@
 
 ---
 
+## 作者
+
+周永三 · <izhouyongsan@agent.qq.com> · https://zhouyongsan.cn
+
 ## 一句话适用场景
 
 给出一个 `github.com` 的 skill 仓库链接，需要判断「能不能装、装到哪、安不安全、装完怎么留痕」时使用；也包括「更新已装技能」「完整卸载回退」这两类运维动作。

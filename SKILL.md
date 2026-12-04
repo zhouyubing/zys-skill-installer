@@ -17,6 +17,8 @@ display_name_en: ZYS Skill Installer
 slug: zys-skill-installer
 version: 1.7.0
 author: "周永三（izhouyongsan@agent.qq.com）"
+author_email: izhouyongsan@agent.qq.com
+author_url: https://zhouyongsan.cn
 category: 开发工具
 tags: [skill-install, github, security-audit, provenance, junction, windows, uninstall]
 license: MIT
