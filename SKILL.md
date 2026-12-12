@@ -14,7 +14,7 @@ description_zh: 技能安装助手：从GitHub安装、审计、更新与卸载A
 description_en: Install, audit, update and cleanly uninstall Agent Skills from GitHub into ~/.workbuddy/skills, including collection grouping, dependency verification and rollback.
 display_name_en: ZYS Skill Installer
 slug: zys-skill-installer
-version: 1.8.0
+version: 1.8.1
 author: 周永三
 author_email: izhouyongsan@agent.qq.com
 author_url: https://zhouyongsan.cn
@@ -363,6 +363,14 @@ bash $R help origin                                                    # 透传 
 | `_audits/` | 本机产物默认落位（**已被 `.gitignore` 排除，禁止随包分发**） |
 
 ## 变更记录
+
+- **1.8.1（2026-12-12）**：**修复档 3 落位判定误取只读目录**——`resolve` 解析自述文件的「落盘规则」句时，
+  对「素材源文件 → `Case`；…；报告 → `03-想法与记录`」这类**多目标并列句**只取第一个反引号候选，
+  且同分不比较语义，导致把审计报告判到只读的源材料库。修法为 A+B 两条：
+  ① **只读语境硬排除**（同一分句含「只读 / 不改动 / 禁止写入 / 勿写 / 源文件」→ 该候选不采用）；
+  ② **产物亲和度决胜**（同分时，分句或目录名含「审计/报告/记录/audit/report」+2，含「案例/素材/资产」-3）。
+  真实空间回归：本工作空间由 `Case` 纠正为 `03-想法与记录`；另两个空间的判定结果**完全不变**。
+  「只声明只读库」的空间由「写入 Case」回落为档 6 默认，属预期收紧。
 
 - **1.8.0（2026-12-12）**：**公开发布前整改**——随「转公开仓库」审查做的一次一致性收敛，
   不改安装/更新主链路语义。① **配置化收口**：`update-skill.py` / `artifact-ops.py` 的

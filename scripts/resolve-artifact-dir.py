@@ -45,6 +45,35 @@ KW_STRONG = ("安全审计", "审计报告", "安装报告", "audit report")
 KW_MED = ("报告", "report")
 KW_WEAK = ("归档", "落盘", "产物", "artifact", "docs")
 
+# 产物类型亲和度：审计报告 / 安装记录应落到「报告 / 记录 / 审计」语义的目录，
+# 而不是源材料库或案例库（A+B 组合中的 B）。
+KW_AFFINITY = ("审计", "报告", "记录", "日志", "audit", "report", "record", "install", "log")
+# 只读语境（A）：同一分句声明「只读 / 不改动 / 源文件」→ 硬排除，绝不写入
+KW_READONLY = ("只读", "不改动", "禁止写入", "勿写", "源文件")
+# 源材料语义（B 中的降权项，不排除——目录名可能就叫 case-reports）
+KW_MATERIAL = ("案例", "素材", "资产", "case", "asset", "source")
+
+
+def is_readonly_ctx(ctx):
+    """候选所在分句是否声明为只读 / 源材料存放处。"""
+    low = ctx.lower()
+    return any(k in ctx or k in low for k in KW_READONLY)
+
+
+def dir_affinity(ctx, cand_path):
+    """同分决胜：按候选所在分句语义 + 目录名给加减分。
+
+    ctx 为候选所属的「分句」（叙述行）或「整行」（表格行）。
+    命中亲和词 +2；命中源材料语义 -3（负分足以压过亲和）。
+    """
+    hay = (ctx + " " + os.path.basename(cand_path)).lower()
+    s = 0
+    if any(k in hay for k in KW_AFFINITY):
+        s += 2
+    if any(k in hay for k in KW_MATERIAL):
+        s -= 3
+    return s
+
 PRECEDENT_PAT = re.compile(r"(安全审计|技能审计|审计报告|安装记录|install-record|skill-audit)", re.I)
 CLEANABLE = ("临时", "temp", "tmp", "cache", "缓存")
 ADHOC_PAT = re.compile(r"[\\/]WorkBuddy[\\/]\d{4}-\d{2}-\d{2}-\d{2}-\d{2}-\d{2}[\\/]?$", re.I)
@@ -129,30 +158,32 @@ def parse_guidance(path, cwd):
         if kind == "report" and not has_placement_semantics(line):
             continue
 
-        candidates = []
+        candidates = []      # [(候选原文, 所属上下文)]；上下文用于同分决胜
         stripped = line.strip()
         if stripped.startswith("|"):
             cells = [c.strip() for c in stripped.strip("|").split("|")]
             if cells:
                 for m in re.findall(r"`([^`]+)`", cells[0]):
-                    candidates.append(m)
+                    candidates.append((m, line))
         if not candidates:
             for seg in re.split(r"[；;。]", line):
                 if keyword_score(seg) == 0:
                     continue
-                got = re.findall(r"`([^`]+)`", seg)
-                if got:
-                    candidates.extend(got)
+                for m in re.findall(r"`([^`]+)`", seg):
+                    candidates.append((m, seg))
         if not candidates:
             continue
 
-        for raw in candidates:
+        for raw, ctx in candidates:
             d = valid_candidate(raw, cwd)
             if not d:
                 continue
-            s = score
+            if is_readonly_ctx(ctx):
+                continue        # A：同分句声明为只读 / 源材料 → 不写入该目录
+            # 基准分放大 10 倍，让亲和度在小范围内决胜而不改变档位语义
+            s = score * 10 + dir_affinity(ctx, d)
             if not os.path.isdir(d):
-                s -= 1          # 目录还不存在，降权但不否决
+                s -= 5          # 目录还不存在，降权但不否决
             if best is None or s > best[0]:
                 best = (s, d, f"{os.path.basename(path)} 第 {i} 行声明")
 
