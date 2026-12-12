@@ -112,6 +112,7 @@ dep_check() {
 }
 
 doctor() {
+  local hard_fail=0
   check_env
   echo "== 1. 解释器 =="
   "$VENV_PY" --version
@@ -124,11 +125,15 @@ doctor() {
       echo "OK  $(basename "$f") 编译通过"
     else
       echo "FAIL $(basename "$f") 编译失败"
+      hard_fail=1
     fi
   done
   dep_check
   echo
   echo "== 3. 归集目录根联接自检（坑 8 复发检测）=="
+  if [ ! -d "$SKILLS_ROOT" ]; then
+    echo "SKIP 技能目录不存在（$SKILLS_ROOT）——尚未安装任何技能"
+  else
   "$VENV_PY" - "$SKILLS_ROOT" <<'PY'
 import os, sys
 root = sys.argv[1]
@@ -153,6 +158,7 @@ if hits:
 else:
     print("OK  未发现归集类根联接")
 PY
+  fi
   echo
   echo "== 4. 注册表重名自检 =="
   if [ -f "$CACHE" ]; then
@@ -174,6 +180,9 @@ PY
   fi
   echo
   echo "== 5. 元数据自查（T1/T2 字段覆盖率）=="
+  if [ ! -d "$SKILLS_ROOT" ]; then
+    echo "SKIP 技能目录不存在（$SKILLS_ROOT）——尚未安装任何技能"
+  else
   "$VENV_PY" - "$SKILLS_ROOT" <<'PY'
 import os, re, sys
 root = sys.argv[1]
@@ -217,6 +226,7 @@ if missing_agent:
 else:
     print("OK  所有技能均声明 agent_created")
 PY
+  fi
   echo
   echo "== 6. _audits 体量 =="
   if [ -d "$AUDITS_DIR" ]; then
@@ -243,6 +253,13 @@ PY
   else
     echo "SKIP 尚无 backups 目录"
   fi
+  echo
+  if [ "$hard_fail" -ne 0 ]; then
+    echo "[ERR] 存在硬失败项（见上），请先修复后再使用"
+    return 1
+  fi
+  echo "OK  全部检查项通过（WARN / SKIP 不影响退出码）"
+  return 0
 }
 
 cmd="${1:-}"

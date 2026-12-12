@@ -8,6 +8,8 @@
 
 把 GitHub 上的 Agent Skill 装进 `~/.workbuddy/skills/` 的标准流程：**侦察 → 下载 → 安全审计分级 → 依赖核查 → 安装落位 → 校验 → 留痕**，并覆盖更新与完整卸载。
 
+> ⚠️ **免责声明**：本工具的「安全审计」是**静态文本扫描 + 人工复核**，**不构成安全担保**，也**不提供执行沙箱**。任何第三方技能被调用时都以你的权限运行；安装前请自行评估来源可信度，风险自担。
+
 > **仓库性质**：**开源项目（MIT）**，公开分发。可直接 clone 使用，也可通过 WorkBuddy 技能市场安装；欢迎 issue 与 PR。
 
 ---
@@ -47,6 +49,8 @@ git clone https://github.com/zhouyubing/zys-skill-installer.git \
   ~/.workbuddy/skills/zys-skill-installer
 # 或下载 ZIP 解压到 ~/.workbuddy/skills/（目录名须与技能 ID 一致）
 ```
+
+> **技能市场安装**：若从 WorkBuddy 技能市场安装，升级由市场负责。本技能检测到平台元数据（`_skillhub_meta.json` / `_knot_meta.json`）时会**拒绝本地替换**（退出码 6），以免破坏市场安装与后续升级。手动 clone 仅用于开发态或无市场环境。
 
 **通常无需任何配置**：解释器按 `WORKBUDDY_PYTHON` → 托管 venv → `python3` → `python` 自动回落；
 数据根默认 `~/.workbuddy`，可用 `WORKBUDDY_HOME` 覆盖。装完先跑一次：

@@ -14,7 +14,7 @@ description_zh: 技能安装助手：从GitHub安装、审计、更新与卸载A
 description_en: Install, audit, update and cleanly uninstall Agent Skills from GitHub into ~/.workbuddy/skills, including collection grouping, dependency verification and rollback.
 display_name_en: ZYS Skill Installer
 slug: zys-skill-installer
-version: 1.8.1
+version: 1.9.0
 author: 周永三
 author_email: izhouyongsan@agent.qq.com
 author_url: https://zhouyongsan.cn
@@ -293,6 +293,26 @@ bash $R update --group <GroupName> --yes    # 整组逐个更新 + 汇总表
 逐文件比对也可单独跑 `bash $R diff --local <本地> --repo <上游>`。
 锚点取法与三种落地路线的取舍见 `references/origin-registry.md`。
 
+## 输入与输出
+
+| 类型 | 内容 |
+| --- | --- |
+| **输入** | ① GitHub 仓库地址（`https://github.com/<owner>/<repo>` 或 `owner/repo`）；② 技能名（可选，集合内定位用）；③ 分支（默认 `main`）；④ 审计判定级别（`P0` / `P1` / `P2`）；⑤ 当前工作空间路径（决定报告落位，见 `resolve`） |
+| **输出 · 安装** | 技能落到 `skills/<name>/` 或 `skills/<Group>/<name>/`；来源登记卡 `.skill-origin.json`（commit 锚点 + 文件数 + sha256）；安全审计报告；安装记录（三者路径由六档判定决定） |
+| **输出 · 运维** | 检查结果（状态 + 本地/上游 commit 对比）；更新计划或更新结果 + 备份路径；使用指南；卸载清单 |
+| **不产出** | 使用次数、调用历史、成功率、触发方式——客户端无技能级埋点（见「能力边界」），任何此类需求当场否掉 |
+
+## 门禁自检（每步不过不进下一步）
+
+| 门 | 判据 | 不过时的处置 |
+| --- | --- | --- |
+| 结构清点 | `find . -type f` 全量、包根确定 | 重做清点；**禁止**用 `ls -d */` 推断 |
+| 安全审计 | 四类扫描完成，给出 P0 / P1 / P2 | P0 → 停止安装；P1 → 列影响面等拍板 |
+| 依赖核查 | 依赖状态表逐项 ✅/❌ + 影响面 | 缺口未说明 → 不进安装 |
+| 原子落地 | 临时区完成校验后才整体移入 | 边下边写视为未完成 |
+| 留痕 | 来源卡 + 审计报告 + 安装记录三件齐备 | 缺一即视为未完成 |
+| 更新 | 备份成功 → 覆盖 → 复验一致 | 任一步失败即中止，**本地零改动** |
+
 ## 能力边界（先说清能查到什么、查不到什么）
 
 **可获取**：身份（`name` / `display_name` / `slug` / `skillId` / `type` / `category`）、
@@ -307,6 +327,10 @@ bash $R update --group <GroupName> --yes    # 整组逐个更新 + 汇总表
 **三条可信度提醒**：`installedAt` 是"市场安装动作时间"，不等于当前副本落地时间（看 mtime）；
 `version` 是作者手写、常与 `plugin.json` 打架，**能拿 commit 时以 commit 为准**；
 `installedContentHash` 是目录级规范化哈希，单文件 sha256 无法复算。
+
+> ⚠️ **免责声明**：本技能的安全审计是**静态文本扫描 + 人工复核**，**不构成安全担保**，也**不提供执行沙箱**。
+> 第三方技能被调用时以当前用户权限运行，安装决策与风险由用户承担。grep 只覆盖已知形态，
+> 含真实 JS/HTML 时必须逐文件 `Read` 通读。
 
 ## 工具入口
 
@@ -363,6 +387,14 @@ bash $R help origin                                                    # 透传 
 | `_audits/` | 本机产物默认落位（**已被 `.gitignore` 排除，禁止随包分发**） |
 
 ## 变更记录
+
+- **1.9.0（2026-12-12）**：**健壮性与免责（快赢包）**——① **修首跑崩溃**：`doctor` 第 3、5 项在 `skills`
+  目录不存在（新用户首次运行 / `WORKBUDDY_HOME` 指向新位置）时直接 `os.listdir` 抛 `FileNotFoundError`
+  栈回溯 → 改为先判目录存在，不存在则 `SKIP` 并说明「尚未安装任何技能」。② **修退出码假绿**：`doctor`
+  此前无论结果恒返回 0；改为**硬失败（脚本编译失败等）→ 退出码 1**，WARN / SKIP 不影响退出码。③ 新增
+  **免责声明**（README 与本文「能力边界」双处）：静态审计**不构成安全担保**、**不提供执行沙箱**。④ 新增
+  「## 输入与输出」「## 门禁自检」两段，补齐骨架七段。⑤ README 补技能市场安装路径与「平台安装拒绝本地替换」
+  说明。
 
 - **1.8.1（2026-12-12）**：**修复档 3 落位判定误取只读目录**——`resolve` 解析自述文件的「落盘规则」句时，
   对「素材源文件 → `Case`；…；报告 → `03-想法与记录`」这类**多目标并列句**只取第一个反引号候选，
