@@ -8,7 +8,7 @@
 
 把 GitHub 上的 Agent Skill 装进 `~/.workbuddy/skills/` 的标准流程：**侦察 → 下载 → 安全审计分级 → 依赖核查 → 安装落位 → 校验 → 留痕**，并覆盖更新与完整卸载。
 
-> **仓库性质**：本仓库为**私有仓库**，仅用于版本管理与变更留痕，不提供公开分发。技能通过 WorkBuddy 技能市场或本机私有渠道交付。
+> **仓库性质**：**开源项目（MIT）**，公开分发。可直接 clone 使用，也可通过 WorkBuddy 技能市场安装；欢迎 issue 与 PR。
 
 ---
 
@@ -43,11 +43,27 @@
 ## 安装本技能
 
 ```bash
-# 复制到技能目录即可（目录名须与技能 ID 一致）
-cp -r zys-skill-installer ~/.workbuddy/skills/
+git clone https://github.com/zhouyubing/zys-skill-installer.git \
+  ~/.workbuddy/skills/zys-skill-installer
+# 或下载 ZIP 解压到 ~/.workbuddy/skills/（目录名须与技能 ID 一致）
 ```
 
-`run.sh` 顶部集中 `VENV_PY`、`SKILL_DIR` 两个变量，迁移到其他机器只需改这两行。
+**通常无需任何配置**：解释器按 `WORKBUDDY_PYTHON` → 托管 venv → `python3` → `python` 自动回落；
+数据根默认 `~/.workbuddy`，可用 `WORKBUDDY_HOME` 覆盖。装完先跑一次：
+
+```bash
+bash ~/.workbuddy/skills/zys-skill-installer/run.sh doctor
+```
+
+### 平台支持
+
+| 平台 | 状态 |
+| --- | --- |
+| Windows + Git Bash | ✅ 已验证 |
+| macOS / Linux | ⚠️ 未验证——`deps` 依赖预检为 Windows 专属实现，其结论不可信；欢迎 PR |
+
+> **需要代理时**：设 `SKILL_HTTPS_PROXY=http://<host>:<port>`，脚本才会在默认通道失败后追加一次代理尝试。
+> **不设置则只走默认通道**——本技能不做隐式代理切换。
 
 ---
 
@@ -79,7 +95,7 @@ bash $R doctor                                       # 七项自检
 | Python | 3.8+（仅标准库） |
 | `git` | 可选；`ls-remote` 判定上游 commit 时使用 |
 | `node` | 可选；校验 JS 脚本语法 |
-| 网络 | **`codeload.github.com` 通常可直连**；`github.com` 主站在部分网络下不稳定，必要时显式指定代理（如 `127.0.0.1:7899`） |
+| 网络 | **`codeload.github.com` 通常可直连**；`github.com` 主站在部分网络下不稳定，必要时设 `SKILL_HTTPS_PROXY` 显式指定代理 |
 
 > 经验：不要把 GitHub 当成「整体通/不通」。主站与 codeload 的可用性经常不一致，按域名分别判断。
 
@@ -92,6 +108,18 @@ bash $R doctor                                       # 七项自检
 **查不到（不要再试探）**：使用次数、调用历史、最近使用时间、成功率、触发方式。原因：客户端无技能级埋点，`audit-log/*.jsonl` 与 `workbuddy.db` 均无技能维度。
 
 **可信度提醒**：`installedAt` 是市场安装动作时间，不等于副本落地时间（看 mtime）；`version` 由作者手写，可能与其他元数据冲突，**能拿到 commit 时以 commit 为准**。
+
+---
+
+## 常见问题
+
+| 现象 | 处置 |
+| --- | --- |
+| `[ERR] 未找到 Python 解释器` | 设 `WORKBUDDY_PYTHON` 指向可用 python，或设 `WORKBUDDY_HOME` 指向正确的数据根 |
+| 下载失败（主站 502 / 连接中断） | 串行重试 3 次；仍失败则设 `SKILL_HTTPS_PROXY` 走代理重试 |
+| 技能面板出现重复卡片 | 根目录存在指向归集内部的联接 → 跑 `run.sh doctor` 第 3 项定位，只删联接 |
+| 更新被拒（退出码 6） | 该技能由技能市场安装 → 去市场更新；确需替换请先卸载再重装 |
+| 报告落到了非预期目录 | `run.sh resolve --workspace <cwd> --json` 看档位与依据；用 `--dir` 或 `auditDir` 固定 |
 
 ---
 
@@ -111,4 +139,4 @@ zys-skill-installer/
 
 ## 许可
 
-MIT（见 [LICENSE](LICENSE)）。本仓库为私有仓库，未作公开分发。
+MIT（见 [LICENSE](LICENSE)）。可自由使用、修改与再分发，请保留版权声明。

@@ -32,10 +32,14 @@ import sys
 import time
 
 HOME = os.path.expanduser("~")
+# 数据根：WORKBUDDY_HOME 优先，默认 ~/.workbuddy（与 run.sh 同一口径）
+DATA_HOME = os.environ.get("WORKBUDDY_HOME") or os.path.join(HOME, ".workbuddy")
 LOCALAPPDATA = os.environ.get("LOCALAPPDATA", os.path.join(HOME, "AppData", "Local"))
 MS_PW = os.path.join(LOCALAPPDATA, "ms-playwright")
-SKILLS_ROOT = os.path.join(HOME, ".workbuddy", "skills")
-VENV = os.path.join(HOME, ".workbuddy", "binaries", "python", "envs", "default", "Scripts", "python.exe")
+SKILLS_ROOT = os.path.join(DATA_HOME, "skills")
+# 解释器：WORKBUDDY_PYTHON 优先；托管 venv 默认路径可按平台回退
+PY_OVERRIDE = os.environ.get("WORKBUDDY_PYTHON", "").strip()
+VENV = PY_OVERRIDE or os.path.join(DATA_HOME, "binaries", "python", "envs", "default", "Scripts", "python.exe")
 # 经验值：仅在缓存目录不存在时用于估算
 FALLBACK_CHROMIUM_MB = 428
 FALLBACK_HEADLESS_MB = 272
@@ -198,14 +202,15 @@ FFMPEG_CODECS = ("libx264", "aac", "libvpx", "libvpx-vp9")
 
 
 def find_ffmpeg():
-    """PATH → ~/.workbuddy/binaries/ffmpeg 逐级回退（已装未入 PATH 是常见状态）。"""
+    """PATH → <DATA_HOME>/binaries/ffmpeg 逐级回退（已装未入 PATH 是常见状态）。"""
     p = shutil.which("ffmpeg")
     if p:
         return p, "PATH"
+    exe = ".exe" if os.name == "nt" else ""
     for pat in (
-        os.path.join(HOME, ".workbuddy", "binaries", "ffmpeg", "*", "bin", "ffmpeg.exe"),
-        os.path.join(HOME, ".workbuddy", "binaries", "ffmpeg", "*", "ffmpeg.exe"),
-        os.path.join(HOME, ".workbuddy", "binaries", "ffmpeg", "current", "bin", "ffmpeg.exe"),
+        os.path.join(DATA_HOME, "binaries", "ffmpeg", "*", "bin", "ffmpeg" + exe),
+        os.path.join(DATA_HOME, "binaries", "ffmpeg", "*", "ffmpeg" + exe),
+        os.path.join(DATA_HOME, "binaries", "ffmpeg", "current", "bin", "ffmpeg" + exe),
     ):
         hits = sorted(glob.glob(pat))
         if hits:

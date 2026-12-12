@@ -6,7 +6,7 @@
 
 设计约束（务必保持）：
   1. 只发起一次 GET，超时 5 秒（可用 SKILL_UPDATE_TIMEOUT 覆盖）；任何失败都静默退出 0，不打断任务；
-  2. 结果缓存 24 小时（`~/.workbuddy/.update-cache/<id>.json`），缓存命中不发请求；
+  2. 结果缓存 24 小时（`$WORKBUDDY_HOME/.update-cache/<id>.json`，默认 `~/.workbuddy`），缓存命中不发请求；
   3. 只读：除缓存外不写任何文件，**绝不修改技能目录**；
   4. 渠道判定优先级：**包内 `channel` 字段（渠道版自声明）** → 平台标记文件（`_skillhub_meta.json` 等）
      → `.skill-origin.json` 的 repo → 都没有则视为本机自建，不提示；
@@ -32,8 +32,11 @@ TTL_SECONDS = 24 * 3600
 # 超时默认 5 秒：正式站实测 1.2–1.9s（跨境 + Cloudflare），3 秒余量偏紧
 TIMEOUT = float(os.environ.get("SKILL_UPDATE_TIMEOUT", "5"))
 
-# 端点模板：付费版 / 私有部署改这里，或用环境变量 SKILL_UPDATE_ENDPOINT 覆盖
-DEFAULT_ENDPOINT = "https://skills.zhouyongsan.cn/skills/{id}/latest.json"
+# 端点模板：⚠️ 二次分发须替换——默认端点指向作者站点，他人部署后会永久 404（静默失败）
+# 改本行，或用环境变量 SKILL_UPDATE_ENDPOINT 覆盖
+DEFAULT_ENDPOINT = os.environ.get(
+    "SKILL_UPDATE_ENDPOINT", "https://skills.zhouyongsan.cn/skills/{id}/latest.json"
+)
 
 # 安装来源痕迹 → 档位键（与 manifest 的 channels 键一致）
 PLATFORM_MARKERS = {
@@ -102,7 +105,9 @@ def vkey(v):
 
 
 def cache_path(sid: str) -> Path:
-    return Path.home() / ".workbuddy" / ".update-cache" / f"{sid}.json"
+    """缓存目录跟随数据根：WORKBUDDY_HOME 优先，默认 ~/.workbuddy。"""
+    root = os.environ.get("WORKBUDDY_HOME") or str(Path.home() / ".workbuddy")
+    return Path(root) / ".update-cache" / f"{sid}.json"
 
 
 def load_cache(sid: str):

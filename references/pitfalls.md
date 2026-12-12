@@ -142,10 +142,11 @@ if is_junction(link):
 
 | 报错 | 成因 | 处置 |
 | --- | --- | --- |
-| `CONNECT tunnel failed, response 502` | **代理对目标域名的隧道失败**（通道问题） | 串行 3 次全失败即确诊 → 换 `-x http://127.0.0.1:7899` 走 VPN |
-| 传输中途 `curl: (52) Empty reply from server` | GitHub 侧**间歇性限流** | 断点续传重试，或走 VPN |
+| `CONNECT tunnel failed, response 502` | **代理对目标域名的隧道失败**（通道问题） | 串行 3 次全失败即确诊 → 设 `SKILL_HTTPS_PROXY` 后重试（或 `curl -x <你的代理>`） |
+| 传输中途 `curl: (52) Empty reply from server` | GitHub 侧**间歇性限流** | 断点续传重试，或换通道 |
 
 判据：**串行重复 3–5 次**——全失败＝通道问题，偶发＝限流。禁止用并发批量测来判定（并发会让全部请求显示失败）。
+代理配置与错误形态对照见 `network-channels.md`。
 
 **铁律**（按优先级）：
 

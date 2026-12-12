@@ -1,0 +1,15 @@
+{
+  "schema": 1,
+  "_comment": "运行时数据声明。本技能随使用会产生本机产物：_audits/（审计报告与安装记录，含本机路径与技能清单）、config.json（本机偏好）。二者禁止进入任何渠道包与 GitHub 工作副本；.gitignore 仅为兜底。",
+  "runtime": [
+    "_audits/*",
+    "!_audits/README.md",
+    "config.json",
+    "__pycache__",
+    "*.pyc",
+    "*.pyo",
+    "*.bak",
+    "*.orig*",
+    "*.log"
+  ]
+}

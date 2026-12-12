@@ -8,21 +8,29 @@ description: |
   触发词：安装技能 / 安装 skill / install skill / 安装这个技能 / 安装这组技能 /
   install github skill / 从 github 装技能 / 归集技能文件夹 / 装某个外部命令行工具 / 更新已装技能。
   当用户给出 github.com 的 skill 仓库链接并要求安装时使用。
-slug: zys-skill-installer
 display_name: 技能安装助手
 displayName: 技能安装助手
 description_zh: 技能安装助手：从GitHub安装、审计、更新与卸载Agent Skills的全流程助手：仓库侦察、codeload下载、安全审计分级、依赖核查、集合归集安装、上游同步与完整回退。
 description_en: Install, audit, update and cleanly uninstall Agent Skills from GitHub into ~/.workbuddy/skills, including collection grouping, dependency verification and rollback.
 display_name_en: ZYS Skill Installer
 slug: zys-skill-installer
-version: 1.7.0
-author: "周永三（izhouyongsan@agent.qq.com）"
+version: 1.8.0
+author: 周永三
 author_email: izhouyongsan@agent.qq.com
 author_url: https://zhouyongsan.cn
 category: 开发工具
 tags: [skill-install, github, security-audit, provenance, junction, windows, uninstall]
 license: MIT
-visibility: open            # 开源许可：暂以私有仓库内部沉淀，稳定版计划开源分发
+visibility: open            # 开源许可（MIT）+ 公开仓库分发
+summary: 把 GitHub 上的 Agent Skill 装进 skills 目录的标准化流程工具：仓库侦察、codeload 下载、P0/P1/P2 静态审计、依赖预检、单技能与集合归位、来源留痕、commit 级更新与完整卸载。
+examples_zh:
+  - 帮我装一下 github.com/owner/repo 这个技能，先审一下安不安全
+  - 我装的技能哪些落后上游了，只检查不要动
+  - 这组技能一起装，装到一个归集文件夹里
+examples_en:
+  - Install the skill from github.com/owner/repo, but audit it first
+  - Which of my installed skills are behind upstream? Check only.
+  - Install this whole skill collection into one grouped folder
 agent_created: true
 ---
 
@@ -37,41 +45,29 @@ agent_created: true
 - 仓库可能含 1 个或多个子技能（每个子技能是一个含 `SKILL.md` 的目录）。
 - 已装技能的上游更新、完整卸载回退、外部 CLI 工具落位、外部 API 能否复用本机 Key。
 
-## 环境前置（本机实测，5 条）
+## 环境前置（通用约束）
 
-1. **GitHub 要分域名看通道，不存在「整体通 / 不通」**（2026-10-24 两次实测）：
+> 域名 × 通道的实测表、代理端口漂移现象、safe-delete 行为等**特定环境记录**见
+> `@references/network-channels.md`——那是某次实测的快照，**仅作参考，不可当作当前事实**。
 
-   | 目标 | 默认通道（进程代理） | VPN `127.0.0.1:7899` |
-   | --- | --- | --- |
-   | `github.com`（主站 / `git clone` / `ls-remote`） | ⚠️ **不稳定，不可依赖**：串行 3 次可全失败，且错误形态各异（`CONNECT tunnel failed 502` / `schannel: server closed abruptly` / 超时） | ✅ 200 / 0.5s；`git ls-remote` 正常返回 |
-   | `codeload.github.com`（ZIP 包） | ✅ 200 / 1.4s | ✅ 200 / 0.93s |
-   | `raw.githubusercontent.com` | ✅ 200 / 1.25s | ✅ 200 / 0.16s |
-   | `api.github.com` / `objects.githubusercontent.com` | ✅ 200 / 404（404 属正常，无默认页） | ✅ |
+1. **GitHub 要分域名看通道，不存在「整体通 / 不通」**：主站（`github.com`）与包域名
+   （`codeload` / `raw` / `api`）的可用性经常不一致——「下得了包」和「clone 得动」是两件事。
+   故**装技能一律走 `codeload` ZIP，不用 `git clone`**。
+2. **代理只在显式配置时启用**：本技能不做隐式代理切换。需要走代理时设
+   `SKILL_HTTPS_PROXY=http://<host>:<port>`——脚本在默认通道失败后才会追加一次代理尝试；
+   未设置则只走默认通道。手工命令同理：`HTTPS_PROXY=<你的代理> git ls-remote <repo> refs/heads/<branch>`。
+3. **结论有时效**：同一台机相隔 20 分钟，两个会话对 `git ls-remote` 的结论可以相反。
+   **git 能不能用必须当场探测，禁止引用他人或上一轮的结论**；通道判定**串行 + 单目标 + 重复 3–5 次**，
+   **禁止并发批量测**（并发会成批失败并彻底误导判断）。
+4. **`Read` 与 Git Bash 的路径语义不同**（`/tmp` 不是 Windows 临时目录）→ 用 `pwd -W`
+   取 Windows 路径再 Read。
+5. **删除受平台 safe-delete 约束**：`rm -rf` / `Remove-Item` 对非空目录与目录联接会被拦 →
+   用 Python `shutil.move` 移入回收目录，或 `os.rmdir` 只删联接本身（不动被指向的真实目录）。
+6. **解释器与数据根均可覆盖**：解释器按 `WORKBUDDY_PYTHON` → 托管 venv → `python3` → `python`
+   逐级回落；数据根默认 `~/.workbuddy`，用 `WORKBUDDY_HOME` 覆盖（`run.sh` 与各脚本同一口径）。
+   `python` 命令通常**能解析**、只是缺依赖，故表述为「须指定解释器」，不要说成「没有 python」。
 
-   → **装技能一律走 `codeload` ZIP，不用 `git clone`**：主站域名在默认通道不稳定，
-   而 codeload / raw / api 均正常——所以「下得了包」和「clone 得动」是两件事。
-   → **需要 git 协议时显式挂 VPN**（取 commit、比对上游都靠它）：
-     `HTTPS_PROXY=http://127.0.0.1:7899 git ls-remote <repo> refs/heads/<branch>`
-   → ⚠️ **结论有时效**：同一台机、相隔 20 分钟，两个会话对 `git ls-remote` 的结论可以相反
-   （一次成功、一次 3/3 失败）。**git 能不能用必须当场探测，禁止引用他人/上一轮结论。**
-   → **进程代理端口每会话都变**（实测 55506 → 61583 → 63068），任何写死端口的规则都会失效；
-   以 `env | grep -i proxy` 实值为准。VPN 端口 7899 相对稳定，但换节点后也要 `netstat` 复核。
-   → 侦察仓库主页用 `WebFetch`（走应用侧网络）；确需命令行访问主站时临时加 `-x http://127.0.0.1:7899`。
-   → 通用规则：**默认优先，失败再切 VPN**；已知境外服务（HuggingFace / Docker Hub / Google）**直接走 VPN**。
-   → **通道判定必须串行 + 单目标 + 重复 3–5 次，禁止并发批量测**——实测 12 线程并发经同一代理时
-   42 个请求全部 FAIL，串行重测几乎全 200，并发结果会彻底误导结论。
-   完整分域实测与端口表见 `~/.workbuddy/memory-topics/02-shell-and-env.md`。
-2. `Read` 工具路径与 Git Bash `/tmp` 不同 → 用 `pwd -W` 取 Windows 路径再 Read。
-3. **safe-delete** 会拦截 `rm -rf` 与 `Remove-Item`（非空目录与目录联接）→ 用 Python
-   `shutil.move` 到回收目录，或用 `is_junction` 判定后 `os.rmdir` 只删联接。
-4. `unzip` / `stat` / `find` / `md5sum` / `curl` 均已可用（2026-09-12 起）。若某条再次
-   `command not found`，退化用托管 Python 的 `zipfile` 解压、`wc -c` 校验。
-5. 本机有**三份 Python**，一律用托管 venv：
-   `~/.workbuddy/binaries/python/envs/default/Scripts/python.exe`（145 包）。
-   基础环境只有 pip、Store 别名会弹商店页。`python` 命令**能解析**，只是缺依赖——
-   所以表述为「必须指定 venv」，不要说成「没有 python」。
-
-> 懒人入口：本技能的 `run.sh` 已封装 venv 与自检，见文末。
+> 懒人入口：本技能的 `run.sh` 已封装解释器与自检，见文末。
 
 ## 标准流程
 
@@ -278,7 +274,7 @@ bash $R update --group <GroupName> --yes    # 整组逐个更新 + 汇总表
 | 6 | 组更新**串行**逐个 + 汇总表（已更新 / 已最新 / 无来源 / 失败） |
 | 7 | **不改 `version`**（尊重上游），只记「旧 commit → 新 commit」 |
 | 8 | 下载 / 解压失败 **零改动**；备份不成功即中止 |
-| 9 | 下载沿用「默认 → VPN」两次尝试；均失败时提示显式设置 `HTTPS_PROXY` |
+| 9 | 下载先走默认通道；仅当设置了 `SKILL_HTTPS_PROXY` 才追加一次代理尝试，均失败即停 |
 | 10 | `check` 只读；`update` 未加 `--yes` 只出计划 |
 
 **脚本未覆盖、必须人工核查的三件事**
@@ -330,11 +326,14 @@ bash $R diff    --local <本地> --repo <上游>                             # �
 bash $R help origin                                                    # 透传 --help
 ```
 
-`run.sh` 顶部集中 `VENV_PY`、`SKILL_DIR` 两个变量，迁移只改这两行；未匹配子命令时兜底走主能力。
+`run.sh` 顶部集中声明解释器与数据根（`WB_HOME` 推导 + `WORKBUDDY_PYTHON` / `WORKBUDDY_HOME` 可覆盖），
+迁移到其他机器通常**无需改代码**；未匹配子命令时兜底走主能力。
 三个写入子命令都支持 `--dry-run`（预演不落盘）与 `--dir`（强制落位）。
 要固定报告落位而不依赖探测，复制 `config.example.json` 为 `config.json` 并填 `auditDir` 绝对路径。
 
-## 用户偏好（周老师）
+## 默认约定（可覆盖）
+
+以下是本技能开箱默认的执行口径；用户或空间规则另有要求时，以用户要求为准。
 
 - 集合统一归集到 `skills/<GroupName>/`，**不建根联接**；单一技能直接装根目录。
 - 安装前必须做安全审计并给 P0/P1/P2 结论；外部技能先出审计报告再装。
@@ -352,6 +351,7 @@ bash $R help origin                                                    # 透传 
 | `references/artifact-placement.md` | 审计报告/安装记录放哪：1–6 档判定 + 归集细分、命名、首行关联键、固定政策 |
 | `references/origin-registry.md` | 来源登记卡字段、commit 锚点取法与校验、三种落地路线、可信度提醒 |
 | `references/usage-guide.md` | 使用指南：只写上游没有的、7 段模板、依据标注、生成门禁、更新影响分级 |
+| `references/network-channels.md` | 域名 × 通道实测快照、代理配置方式、端口漂移现象、safe-delete 行为（**特定环境记录，仅作参考**） |
 | `scripts/resolve-artifact-dir.py` | 六档落位判定 + 归集细分（`--skill`），可单跑、可单测 |
 | `scripts/artifact-ops.py` | `origin` / `audit` / `record` 三个写入子命令 |
 | `scripts/probe-deps.py` | 只读依赖预检：revision 级比对、ffmpeg 编码器实测、npm/venv 扫描、体积估算 |
@@ -363,6 +363,18 @@ bash $R help origin                                                    # 透传 
 | `_audits/` | 本机产物默认落位（**已被 `.gitignore` 排除，禁止随包分发**） |
 
 ## 变更记录
+
+- **1.8.0（2026-12-12）**：**公开发布前整改**——随「转公开仓库」审查做的一次一致性收敛，
+  不改安装/更新主链路语义。① **配置化收口**：`update-skill.py` / `artifact-ops.py` 的
+  个人代理地址改为读环境变量 `SKILL_HTTPS_PROXY`（**未设置则不启用代理通道**，不再隐式切换）；
+  `artifact-ops` / `probe-deps` / `resolve-artifact-dir` / `update-skill` / `check_update`
+  五个脚本的数据根统一读 `WORKBUDDY_HOME`（此前仅 `run.sh` 读，存在「设了也只生效一半」）；
+  `probe-deps` 的 ffmpeg 探测改为按平台取扩展名。② **契约变更**：`resolve --self-test`
+  由「内置作者本机路径」改为**必须传路径参数**（`--self-test <path>...`）。③ **元数据规范化**：
+  删除重复的 `slug` 键、`author` 去邮箱（改纯名字，邮箱留 `author_email`）、补
+  `summary` / `examples_zh` / `examples_en`。④ **文档收敛**：环境前置去掉个人代理端口与
+  特定网络实测表（下沉 `references/network-channels.md` 并标注「仅作参考」）、删除指向外部私有
+  文档的指针、「用户偏好」改「默认约定（可覆盖）」。⑤ `check_update.py` 端点补「二次分发须替换」警示。
 
 - **1.7.0（2026-11-28）**：**更新安全加固**——① `update-skill.py` 新增**平台安装守卫**：
   若技能目录存在 `_skillhub_meta.json` / `_knot_meta.json`，直接拒绝本地替换（退出码 6，
@@ -378,7 +390,8 @@ bash $R help origin                                                    # 透传 
   同步：`check_env` 报错提示改为引导设置环境变量；`SKILL.md` 的重名自检示例改用
   `os.path.expanduser('~/.workbuddy/…')`；`scripts/diff-skills.py` 注释与
   `references/dependencies.md` 的 junction 示例改为 `~/bin`（即 `%USERPROFILE%\bin`）；
-  `config.example.json` 增加路径推导说明。**`author` 字段保留联系邮箱**（周老师要求供用户联系，属有意保留项）。
+  `config.example.json` 增加路径推导说明。**`author` 字段曾保留联系邮箱**（供用户联系，属有意保留项；
+  v1.8.0 已改为 `author: 周永三`，邮箱单列于 `author_email`）。
 
 - **1.5.0（2026-10-26）**：新增**依赖预检**——`scripts/probe-deps.py` + `run.sh deps`（只读，不改任何东西）：
   **revision 级比对**（chromium 缓存 revision vs 包期望，避免装 node 依赖时白下 400MB+）、
@@ -402,7 +415,7 @@ bash $R help origin                                                    # 透传 
   本地补丁只提示重施不做三方合并；备份不自动清理，`doctor` 增第 7 项备份体量告警。
 - **1.1.0（2026-10-24）**：
   **网络通道结论修正**——`github.com` 主站在默认代理通道**不稳定**（错误形态各异、跨会话结论可相反），
-  git 协议需显式挂 VPN，且代理端口每会话变化；**安装流程加「原子落地」**（先 `00-临时处理` 校验再移入）；
+  git 协议需显式指定代理，且代理端口每会话变化；**安装流程加「原子落地」**（先 `00-临时处理` 校验再移入）；
   **新增来源登记与留痕体系**——`.skill-origin.json` 来源卡（commit 锚点）、安全审计报告、安装记录
   （六档落位判定 + 五键关联头 + 记录随动作日期改名），安装日志改为**一行指针**；
   新增 `references/artifact-placement.md`、`references/origin-registry.md`、

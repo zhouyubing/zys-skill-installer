@@ -5,6 +5,27 @@
 
 ---
 
+## v1.8.0 · 2026-12-12
+
+**性质**：minor——**公开发布前整改**（转公开仓库的合规与可移植性收敛）。新增配置项与一处 CLI 契约变更，安装 / 更新主链路语义不变。
+
+### 变更
+
+- **配置化收口**：
+  - 代理地址不再内置（原硬编码的个人代理端口已移除），统一读 `SKILL_HTTPS_PROXY`——**未设置则不启用代理通道**，脚本只走默认通道。涉及 `update-skill.py` 与 `artifact-ops.py`。
+  - 数据根统一读 `WORKBUDDY_HOME`（默认 `~/.workbuddy`），涉及 `artifact-ops.py` / `probe-deps.py` / `resolve-artifact-dir.py` / `update-skill.py` / `check_update.py`。此前仅 `run.sh` 读该变量，存在「设了也只生效一半」的不一致。
+  - `probe-deps.py` 的 ffmpeg 探测按平台取可执行文件扩展名。
+- **契约变更**：`resolve --self-test` 由「内置若干本机路径」改为**必须显式传路径**（`--self-test <path>...`）；不传则报用法错误并退出 2。
+- **元数据规范化**：删除 frontmatter 中重复的 `slug` 键；`author` 改为纯名字（邮箱仍单列于 `author_email`）；补 `summary` / `examples_zh` / `examples_en`。
+- **文档收敛**：`SKILL.md`「环境前置」去掉个人代理端口与特定网络实测表，下沉至新增的 `references/network-channels.md` 并标注「特定环境记录，仅作参考」；删除指向外部私有文档的指针；「用户偏好」节改为「默认约定（可覆盖）」。
+- `check_update.py` 的默认更新端点补「**二次分发须替换**」警示，并支持 `SKILL_UPDATE_ENDPOINT` 覆盖（此前环境变量已在代码中生效，注释未说明）。
+
+### 验收
+
+<!-- 待回填 -->
+
+---
+
 ## v1.7.0 · 2026-11-30
 
 **性质**：minor——更新安全加固。
@@ -25,7 +46,7 @@
 - `run.sh` 不再硬编码本机用户名，改三层推导：`WB_HOME="${WORKBUDDY_HOME:-$HOME/.workbuddy}"`；Python 解释器优先 `WORKBUDDY_PYTHON`，缺失时回落 `command -v python3/python`；`BACKUPS_DIR` / `SKILLS_ROOT` / `CACHE` 全部由 `$WB_HOME` 派生。
 - 换机器、换账户或交给他人使用**零改动**即可运行（本机行为不变，已实测同一解释器）。
 - 同步：`check_env` 报错提示改为引导设置环境变量；`SKILL.md` 重名自检示例改用 `os.path.expanduser`；`scripts/diff-skills.py` 注释与 `references/dependencies.md` 的 junction 示例改为 `~/bin`；`config.example.json` 增路径推导说明。
-- `author` 字段**保留联系邮箱**（周老师要求供用户联系，属有意保留项，敏感扫描予以豁免）。
+- `author` 字段**保留联系邮箱**（维护者要求供用户联系，属有意保留项；v1.8.0 已改为纯名字 + 单列 `author_email`）。
 
 ---
 
@@ -73,7 +94,7 @@
 
 **性质**：minor——网络通道修正 + 来源留痕体系。
 
-- **网络通道结论修正**：`github.com` 主站在默认代理通道**不稳定**（错误形态各异、跨会话结论可相反），git 协议需显式挂 VPN，且代理端口每会话变化。
+- **网络通道结论修正**：`github.com` 主站在默认代理通道**不稳定**（错误形态各异、跨会话结论可相反），git 协议需显式指定代理，且代理端口每会话变化。
 - 安装流程加**原子落地**：先 `00-临时处理` 校验再移入。
 - 新增**来源登记与留痕体系**：`.skill-origin.json` 来源卡（commit 锚点）、安全审计报告、安装记录（六档落位判定 + 五键关联头 + 记录随动作日期改名）；安装日志改为**一行指针**。
 - 新增 `references/artifact-placement.md`、`references/origin-registry.md`、`scripts/resolve-artifact-dir.py`、`scripts/artifact-ops.py`、`config.example.json`、`.gitignore`、`_audits/`；`run.sh` 扩为 `origin` / `audit` / `record` / `resolve` / `doctor` / `diff` / `help`。
@@ -94,9 +115,10 @@
 
 ## 文档与其他变更（不升版）
 
-- **2026-11-26**：脱敏方案落地（8 处 → 1 处，5 处须改代码），移交本空间单独处理（`claim-collator` / `policy-analyzer` 移交 Insurance 空间）。
+- **2026-11-26**：脱敏方案落地（8 处 → 1 处，5 处须改代码）；另有两个同批技能因业务归属调整，移交至所属工作空间单独处理（不在本仓库范围）。
 - **2026-11-30**：补 README（GitHub 首页与用法说明，`ab13ab6`）。
-- **2026-12-04**：frontmatter 增 `visibility: open`（`license: MIT` 不变）。周老师口径：本技能为**开源许可**，当前仅以私有仓库做内部沉淀测试，**稳定版计划开源分发**。不升版本号。
+- **2026-12-04**：frontmatter 增 `visibility: open`（`license: MIT` 不变）。维护者口径：本技能为**开源许可**；当时仅以私有仓库做内部沉淀测试，稳定后再开源分发。不升版本号。
+- **2026-12-12**：完成转公开前的合规审查与整改（S1–S14 全量处置），仓库口径由「私有沉淀」转为「**公开仓库 + MIT 开源分发**」；详见 v1.8.0 条目。
 - **2026-12-04**：README 补作者信息段（`129dff2`）；`SKILL.md` 补建变更记录章节；补建本 CHANGELOG。
 
 ---

@@ -22,11 +22,13 @@ import subprocess
 import sys
 import datetime
 
-HOME = os.path.expanduser("~")
-SKILLS_ROOT = os.path.join(HOME, ".workbuddy", "skills")
+# 数据根：WORKBUDDY_HOME 优先，默认 ~/.workbuddy（与 run.sh 同一口径）
+DATA_HOME = os.environ.get("WORKBUDDY_HOME") or os.path.join(os.path.expanduser("~"), ".workbuddy")
+SKILLS_ROOT = os.path.join(DATA_HOME, "skills")
 HERE = os.path.dirname(os.path.abspath(__file__))
 RESOLVER = os.path.join(HERE, "resolve-artifact-dir.py")
-VPN = "http://127.0.0.1:7899"
+# 代理：仅当显式设置 SKILL_HTTPS_PROXY 时才启用第二通道；未设置则不做任何代理切换
+PROXY = os.environ.get("SKILL_HTTPS_PROXY", "").strip()
 SKIP_DIRS = {".git", "node_modules", "__pycache__", ".idea", ".vscode"}
 SUFFIX_AUDIT = "安全审计报告"
 SUFFIX_RECORD = "安装记录"
@@ -90,9 +92,12 @@ def sha256_file(path):
 
 
 def ls_remote(repo, branch):
-    """取上游 head commit；默认通道失败后显式走 VPN。返回 (commit, source)。"""
+    """取上游 head commit。默认通道失败后，仅当设置了 SKILL_HTTPS_PROXY 才走代理。返回 (commit, source)。"""
     cmd = ["git", "ls-remote", repo, f"refs/heads/{branch}"]
-    for source, env in (("ls-remote", None), ("vpn", dict(os.environ, HTTPS_PROXY=VPN, HTTP_PROXY=VPN))):
+    attempts = [("ls-remote", None)]
+    if PROXY:
+        attempts.append(("proxy", dict(os.environ, HTTPS_PROXY=PROXY, HTTP_PROXY=PROXY)))
+    for source, env in attempts:
         try:
             r = subprocess.run(cmd, capture_output=True, text=True, timeout=45, env=env)
         except (OSError, subprocess.TimeoutExpired):

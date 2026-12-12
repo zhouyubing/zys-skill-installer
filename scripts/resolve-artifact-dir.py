@@ -31,8 +31,9 @@ import re
 import sys
 import datetime
 
-HOME = os.path.expanduser("~")
-SKILLS_ROOT = os.path.join(HOME, ".workbuddy", "skills")
+# 数据根：WORKBUDDY_HOME 优先，默认 ~/.workbuddy（与 run.sh 同一口径）
+DATA_HOME = os.environ.get("WORKBUDDY_HOME") or os.path.join(os.path.expanduser("~"), ".workbuddy")
+SKILLS_ROOT = os.path.join(DATA_HOME, "skills")
 INSTALLER_DIR = os.path.join(SKILLS_ROOT, "zys-skill-installer")
 DEFAULT_DIR = os.path.join(INSTALLER_DIR, "_audits")
 CONFIG_PATH = os.path.join(INSTALLER_DIR, "config.json")
@@ -339,23 +340,23 @@ def main():
     ap.add_argument("--dir", default=None)
     ap.add_argument("--skill", default=None, help="技能名或绝对路径；归集型技能据此追加组名子目录")
     ap.add_argument("--json", action="store_true")
-    ap.add_argument("--self-test", action="store_true")
+    ap.add_argument("--self-test", nargs="*", metavar="PATH",
+                    help="对给定工作空间逐个预演落位判定（须至少传一个路径，不写死任何本机目录）")
     a = ap.parse_args()
 
-    if a.self_test:
-        targets = [
-            os.path.join(HOME, "Documents", "Vibe Coding"),
-            os.path.join(HOME, "Documents", "WorkBuddy", "Basic"),
-            os.path.join(HOME, "Documents", "WorkBuddy", "Insurance"),
-            os.path.join(HOME, "WorkBuddy", "2026-09-11-18-39-10"),
-        ]
+    if a.self_test is not None:
+        targets = list(a.self_test)
+        if not targets:
+            print("[ERR] --self-test 需要至少一个工作空间路径，例如："
+                  "--self-test /path/to/workspace", file=sys.stderr)
+            return 2
         for t in targets:
             if not os.path.isdir(t):
                 print(f"跳过（不存在）{t}")
                 continue
             r = resolve(t, skill=a.skill)
             print(f"[档 {r['tier']}] {t}\n         → {r['dir']}\n         依据：{r['reason']}")
-        return
+        return 0
 
     r = resolve(a.workspace, a.dir, a.skill)
     if a.json:

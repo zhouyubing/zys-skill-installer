@@ -2,7 +2,7 @@
 """update-skill.py — 已装技能的「检查更新 / 执行更新」（v1.2）。
 
 先比锚点，再谈下载：
-  check  : 读 .skill-origin.json 的 commit → git ls-remote（默认通道失败自动走 VPN）→ 判定
+  check  : 读 .skill-origin.json 的 commit → git ls-remote（默认通道；设置了 SKILL_HTTPS_PROXY 才追加代理）→ 判定
   update : 下载 codeload → 文件级比对 → 打印计划 → (需 --yes) 备份 → 整体覆盖 → 复验 → 记一条 record
 
 用法:
@@ -32,11 +32,12 @@ import tempfile
 import time
 import zipfile
 
-HOME = os.path.expanduser("~")
-SKILLS_ROOT = os.path.join(HOME, ".workbuddy", "skills")
-DATA_HOME = os.path.join(HOME, ".workbuddy")
+# 数据根：WORKBUDDY_HOME 优先，默认 ~/.workbuddy（与 run.sh 同一口径）
+DATA_HOME = os.environ.get("WORKBUDDY_HOME") or os.path.join(os.path.expanduser("~"), ".workbuddy")
+SKILLS_ROOT = os.path.join(DATA_HOME, "skills")
 BACKUPS = os.path.join(DATA_HOME, "backups")
-VPN = "http://127.0.0.1:7899"
+# 代理：仅当显式设置 SKILL_HTTPS_PROXY 时才启用第二通道；未设置则不做任何代理切换
+PROXY = os.environ.get("SKILL_HTTPS_PROXY", "").strip()
 HERE = os.path.dirname(os.path.abspath(__file__))
 SKIP_DIRS = {".git", "node_modules", "__pycache__", ".idea", ".vscode"}
 SKIP_FILES = {".skill-origin.json"}   # 本机元数据，不算本地自定义
@@ -101,9 +102,12 @@ def diff_tree(local, repo):
 # ---------- 网络 ----------
 
 def curl_download(url, dest):
-    """默认通道失败后显式走 VPN。返回 (ok, channel)。"""
+    """先走默认通道；仅当设置了 SKILL_HTTPS_PROXY 时才追加代理通道。返回 (ok, channel)。"""
     base = ["curl", "-sL", "--max-time", "300", "-o", dest]
-    for channel, extra in (("default", []), ("vpn", ["-x", VPN])):
+    attempts = [("default", [])]
+    if PROXY:
+        attempts.append(("proxy", ["-x", PROXY]))
+    for channel, extra in attempts:
         try:
             r = subprocess.run(base + extra + [url], capture_output=True, text=True, timeout=330)
         except (OSError, subprocess.TimeoutExpired):
@@ -144,7 +148,7 @@ def judge(skill_dir, origin, branch=None, force=False):
     branch = branch or origin.get("branch") or "main"
     head, src = ops.ls_remote(repo, branch)
     if not head:
-        return {"status": "UNREACHABLE", "reason": f"上游不可达（已试默认通道与 VPN）：{repo}"}
+        return {"status": "UNREACHABLE", "reason": f"上游不可达（已试默认通道{'与代理' if PROXY else ''}）：{repo}"}
     if head == local_commit and not force:
         return {"status": "LATEST", "local": local_commit, "upstream": head, "channel": src, "repo": repo, "branch": branch}
     return {
@@ -287,7 +291,7 @@ def do_update_one(skill, apply=False, force=False):
         z = os.path.join(tmp, "up.zip")
         ok, ch = curl_download(url, z)
         if not ok:
-            print("[ERR] 下载失败（默认通道与 VPN 均失败）。提示：可显式设置 HTTPS_PROXY 后重试。", file=sys.stderr)
+            print("[ERR] 下载失败（默认通道" + ("与代理" if PROXY else "") + "均失败）。提示：如需走代理，设置环境变量 SKILL_HTTPS_PROXY 后重试。", file=sys.stderr)
             return 3
         with zipfile.ZipFile(z) as zf:
             zf.extractall(tmp)

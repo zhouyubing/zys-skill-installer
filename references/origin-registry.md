@@ -57,19 +57,22 @@ bash run.sh origin --skill foo-skill --repo https://github.com/<owner>/<repo> \
   --branch main --method zip --verdict P2
 ```
 
-`--commit` 缺省时会自动用 `git ls-remote` 取（走 VPN，见 §三）；取不到则留空并在安装记录里标注
-「commit 未知」，**不要编造**。
+`--commit` 缺省时会自动用 `git ls-remote` 取（代理仅在设置了 `SKILL_HTTPS_PROXY` 时启用，见 §三）；
+取不到则留空并在安装记录里标注「commit 未知」，**不要编造**。
 
-## 三、commit 锚点怎么取（本机实测可用法）
+## 三、commit 锚点怎么取（实测可用法）
 
-`github.com` 主站在默认代理通道不稳定（多次复测失败形态各异：`CONNECT tunnel failed 502` /
-`schannel: server closed abruptly` / 超时），但 **VPN 通道稳定可用**：
+`github.com` 主站在默认代理通道可能不稳定（多次复测失败形态各异：`CONNECT tunnel failed 502` /
+`schannel: server closed abruptly` / 超时），而包域名（`codeload` / `raw` / `api`）通常正常。
+**是否需要代理必须当场探测**：
 
 ```bash
 git ls-remote https://github.com/<owner>/<repo> refs/heads/<branch>
-# 默认通道可能失败；失败即显式挂 VPN：
-HTTPS_PROXY=http://127.0.0.1:7899 HTTP_PROXY=http://127.0.0.1:7899 \
+# 默认通道失败时，显式指定你自己的代理（不内置任何地址）：
+HTTPS_PROXY=http://<host>:<port> HTTP_PROXY=http://<host>:<port> \
   git ls-remote https://github.com/<owner>/<repo> refs/heads/<branch>
+# 技能脚本内统一入口：
+export SKILL_HTTPS_PROXY="http://<host>:<port>"
 ```
 
 输出第一列即 commit hash。可加 `refs/tags/*` 一并看 tag。
@@ -85,7 +88,7 @@ sha256sum /tmp/up-readme.md
 sha256sum "<本地技能目录>/README.md"      # 一致即锚定成功
 ```
 
-`raw.githubusercontent.com` 在默认通道即可用（实测 200 / 1.25s），无需 VPN。
+`raw.githubusercontent.com` 在默认通道通常即可用（实测 200 / 1.25s），一般无需代理。
 
 > 局限：只能逐文件抽验，无法整目录比对（GitHub 无"目录哈希"接口）。
 > 抽验优先级：`SKILL.md` > `README.md` > LICENSE。
@@ -114,7 +117,7 @@ bash $R update --skill <名> --yes  # 执行
 
 | 步骤 | 依据字段 | 实际动作 | 失败时 |
 | --- | --- | --- | --- |
-| 1 判落后 | `repo` + `branch` + `commit` | `git ls-remote`（默认通道 → VPN 两次） | `UNREACHABLE`，零改动 |
+| 1 判落后 | `repo` + `branch` + `commit` | `git ls-remote`（默认通道；设了 `SKILL_HTTPS_PROXY` 才追加代理） | `UNREACHABLE`，零改动 |
 | 2 下载 | `branch` | `codeload` ZIP → 解压到系统临时目录 | 中止，零改动 |
 | 3 比对 | — | 相对路径 + md5：`changed / repo_added / local_only`（忽略 `.skill-origin.json`） | — |
 | 4 计划 | — | 打印张数与变更示例；`localPatches` / `local_only` 单独列 | 未 `--yes` 即止 |
