@@ -14,7 +14,7 @@ description_zh: 技能安装助手：从GitHub安装、审计、更新与卸载A
 description_en: Install, audit, update and cleanly uninstall Agent Skills from GitHub into ~/.workbuddy/skills, including collection grouping, dependency verification and rollback.
 display_name_en: ZYS Skill Installer
 slug: zys-skill-installer
-version: 1.10.0
+version: 1.11.0
 author: 周永三
 author_email: izhouyongsan@agent.qq.com
 author_url: https://zhouyongsan.cn
@@ -233,14 +233,40 @@ python -c "import json,collections,os;d=json.load(open(os.path.expanduser('~/.wo
 
 ## 运维流程
 
-### 8. 完整卸载 / 回退
+### 8. 卸载（先体检，再动手）
 
 **删文件 ≠ 撤销授权**：涉及云账号授权（OAuth / access_token）的技能，本地删文件不会让服务端授权失效。
 
-1. **先列清单给用户确认**（涉授权撤销，属对外动作）。
-2. **优先走技能自带 `uninstall.sh`**（内部调 `logout` 撤销服务端授权，是官方路径）。
-3. **独立复核**，不要只信脚本自报：`node <cli> logout` / `get-user-info` 应返回 `code:-103` 未登录。
-4. 技能目录与配置目录一并 `shutil.move` 到 `~/.workbuddy/_recycle/<name>_<时间戳>/`。
+**分两档，默认只做第一档：**
+
+| 档 | 动作 | 说明 |
+| --- | --- | --- |
+| **A · 卸载前体检（默认）** | `bash $R precheck --skill <名>` | **只读**：列出「面板卸载会漏掉什么」，给出可复制步骤；不删、不移、不改 |
+| B · 执行卸载 | 技能面板「卸载」，或手工移入 `_recycle/` | 删除入口**交给面板**——本技能只负责告诉你漏了什么 |
+
+```bash
+bash $R precheck --skill <名>          # 只读体检（先跑这个）
+bash $R precheck --skill <名> --json   # 程序可读，便于归档
+```
+
+**为什么本技能不提供卸载命令**：面板已覆盖「删目录」这一动作，再造一个删除入口，误删与删错归集目录的风险大于收益。
+真正的盲区在两处——**删不干净**（服务端授权、目录外配置）与**删不可回退**——这两点用「只读体检 + 手工移入 `_recycle/`」即可覆盖，无需一条能删文件的命令。
+
+**体检报告怎么读**：
+
+| 段 | 含义 | 处置 |
+| --- | --- | --- |
+| ② 服务端授权 | 代码里有 `logout` / OAuth / token 痕迹 | **先撤销授权再卸载**，并用 `get-user-info` 复核应返回未登录 |
+| ③ `[专属]` | 与本技能同名或同组的家目录数据 | 卸载后可一并清理 |
+| ③ `[依赖]` | 该技能依赖的**外部工具**目录（如 `~/.codex`） | **不要清**，此处仅提示依赖关系 |
+| ④ 留痕 | 卸载记录 | 补一条 `record --action uninstall` |
+
+**B 档执行步骤（体检给出后，人工确认再动手）**
+
+1. **先列清单给用户确认**（涉授权撤销，属对外动作）；
+2. **优先走技能自带 `uninstall.sh`**（内部调 `logout` 撤销服务端授权，是官方路径）；
+3. **独立复核**，不要只信脚本自报：`node <cli> logout` / `get-user-info` 应返回 `code:-103` 未登录；
+4. 技能目录与配置目录一并 `shutil.move` 到 `~/.workbuddy/_recycle/<name>_<时间戳>/`；
 5. 残留核查：技能库、`~/.<name>` 旧版目录、旧版全局命令、工作区临时产物。
 
 > 审计报告与安装记录**不随技能移动**（留痕应留存）；只需把它们的路径登记进 `_recycle` 清单。
@@ -366,6 +392,7 @@ bash $R status  [--refresh] [--json] [--exit-code]                     # 更新�
 bash $R update  --skill <名> [--yes]                                   # 执行更新（默认计划模式）
 bash $R guide   scaffold|refresh|impact|path --skill <名>               # 使用指南（生成/刷锚点/影响/路径）
 bash $R deps    --skill <名> [--fast] [--json]                         # 只读依赖预检（安装前跑）
+bash $R precheck --skill <名> [--json]                                 # 卸载前只读体检：面板会漏什么
 bash $R doctor                                                         # 七项自检
 bash $R diff    --local <本地> --repo <上游>                             # 逐文件 md5 比对
 bash $R help origin                                                    # 透传 --help
@@ -400,6 +427,7 @@ bash $R help origin                                                    # 透传 
 | `scripts/resolve-artifact-dir.py` | 六档落位判定 + 归集细分（`--skill`），可单跑、可单测 |
 | `scripts/artifact-ops.py` | `origin` / `audit` / `record` 三个写入子命令 |
 | `scripts/probe-deps.py` | 只读依赖预检：revision 级比对、ffmpeg 编码器实测、npm/venv 扫描、体积估算 |
+| `scripts/precheck-uninstall.py` | 卸载前只读体检：授权痕迹 / 专属与依赖目录 / 漏项清单 / 建议步骤 |
 | `scripts/update-skill.py` | 检查更新 / 执行更新（commit 级判定、备份、覆盖、复验、记录） |
 | `scripts/guide-ops.py` | 使用指南 `scaffold` / `refresh` / `impact` / `path` |
 | `scripts/diff-skills.py` | 本地与上游逐文件 md5 比对（可单独使用） |
@@ -408,6 +436,14 @@ bash $R help origin                                                    # 透传 
 | `_audits/` | 本机产物默认落位（**已被 `.gitignore` 排除，禁止随包分发**） |
 
 ## 变更记录
+
+- **1.11.0（2026-12-12）**：**新增卸载前只读体检**（A 档）——`run.sh precheck --skill <名> [--json]`，
+  回答「如果直接用技能面板卸载，会漏掉什么」。三段判定：① **服务端授权痕迹**（只扫代码文件里的
+  `logout` / OAuth / token，跳过 `tests/` 与 `test_*` 以免被构造的假令牌污染）；② **目录外数据**，
+  按是否与技能名/组名相关分为 `[专属]`（卸载后可清）与 `[依赖]`（外部工具目录，**不该清**）；
+  ③ 留痕缺项。输出末尾给可复制的分步命令。**本质是只读**：不删、不移、不改、不执行外部命令。
+  **明确不做卸载命令**——删除入口交给面板，本技能只补「删不干净 / 删不可回退」这两处盲区。
+  同时 `doctor` 的脚本清单扩为 7 个（precheck 纳入编译自检）。
 
 - **1.10.0（2026-12-12）**：**从「更新命令」升级为「更新管理」**——① 新增 `status` 子命令：
   全量台账（技能 / 本地 commit / 上游 commit / 状态 / 检查时刻），`--refresh` 联网体检并落盘到

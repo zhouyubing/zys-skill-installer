@@ -28,6 +28,7 @@ RESOLVE="$SCRIPTS_DIR/resolve-artifact-dir.py"
 UPD="$SCRIPTS_DIR/update-skill.py"
 GUIDE="$SCRIPTS_DIR/guide-ops.py"
 PROBE="$SCRIPTS_DIR/probe-deps.py"
+PRECHECK="$SCRIPTS_DIR/precheck-uninstall.py"
 BACKUPS_DIR="$WB_HOME/backups"
 AUDITS_DIR="$SKILL_DIR/_audits"
 SKILLS_ROOT="$WB_HOME/skills"
@@ -57,6 +58,10 @@ usage() {
 依赖预检
   bash run.sh deps [--skill <name>] [--json] [--fast] [--scan-browsers]
                                        只读体检：可复用 / 需新装 / 预计新增体积（安装前跑一次）
+
+卸载前体检
+  bash run.sh precheck --skill <name> [--json]
+                                       只读：面板卸载会漏掉什么（服务端授权 / 目录外数据 / 留痕）
 
 使用指南
   bash run.sh guide scaffold --skill <name>   生成 <name>-使用指南-<日期>.md 骨架（已存在则跳过）
@@ -90,7 +95,7 @@ check_env() {
     echo "      （默认探测 ${WB_HOME} 与本机 python3 / python）"
     bad=1
   fi
-  for f in "$DIFF" "$OPS" "$RESOLVE" "$UPD" "$GUIDE" "$PROBE"; do
+  for f in "$DIFF" "$OPS" "$RESOLVE" "$UPD" "$GUIDE" "$PROBE" "$PRECHECK"; do
     if [ ! -f "$f" ]; then
       echo "[ERR] 缺少脚本：$f"
       echo "      → 检查 SKILL_DIR 是否指向技能根目录（当前：$SKILL_DIR）"
@@ -127,7 +132,7 @@ doctor() {
   echo
   echo "== 2. 脚本语法 =="
   local f
-  for f in "$DIFF" "$OPS" "$RESOLVE" "$UPD" "$GUIDE" "$PROBE"; do
+  for f in "$DIFF" "$OPS" "$RESOLVE" "$UPD" "$GUIDE" "$PROBE" "$PRECHECK"; do
     if "$VENV_PY" -c "import ast,sys; ast.parse(open(sys.argv[1],encoding='utf-8').read())" "$f" 2>/dev/null; then
       echo "OK  $(basename "$f") 编译通过"
     else
@@ -305,6 +310,10 @@ case "$cmd" in
     shift; check_env; dep_check
     exec "$VENV_PY" "$PROBE" "$@"
     ;;
+  precheck)
+    shift; check_env; dep_check
+    exec "$VENV_PY" "$PRECHECK" "$@"
+    ;;
   help)
     shift
     check_env
@@ -315,7 +324,8 @@ case "$cmd" in
       status) exec "$VENV_PY" "$UPD" status --help ;;
       guide) exec "$VENV_PY" "$GUIDE" "${1}" --help ;;
       deps) exec "$VENV_PY" "$PROBE" --help ;;
-      *) echo "[ERR] 未知脚本：$1（可用：diff / origin / audit / record / check / update / status / guide / deps）"; exit 1 ;;
+      precheck) exec "$VENV_PY" "$PRECHECK" --help ;;
+      *) echo "[ERR] 未知脚本：$1（可用：diff / origin / audit / record / check / update / status / guide / deps / precheck）"; exit 1 ;;
     esac
     ;;
   diff)

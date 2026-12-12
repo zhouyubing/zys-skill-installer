@@ -142,5 +142,18 @@ class TestSecurityGuards(unittest.TestCase):
             shutil.rmtree(tmp, ignore_errors=True)
 
 
+class TestPrecheckContract(unittest.TestCase):
+    """卸载前体检是只读能力，至少要保证"不存在即报错、不误删"。"""
+
+    def test_missing_skill_returns_2(self):
+        import subprocess
+        import sys
+        r = subprocess.run([sys.executable, os.path.join(SCRIPTS, "precheck-uninstall.py"),
+                            "--skill", "definitely-not-installed-xyz"],
+                           capture_output=True, text=True)
+        self.assertEqual(r.returncode, 2, r.stderr)
+        self.assertIn("未找到技能目录", r.stderr)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

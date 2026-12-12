@@ -87,6 +87,7 @@ bash $R update  --skill <名> [--yes]                 # 执行更新（默认计
 bash $R update  --all [--yes]                        # 批量更新所有落后技能
 bash $R guide   scaffold|refresh|impact|path --skill <名>                # 使用指南
 bash $R diff    --local <本地> --repo <上游>          # 逐文件 md5 比对
+bash $R precheck --skill <名>                        # 卸载前只读体检：面板卸载会漏什么
 bash $R doctor                                       # 七项自检
 ```
 
