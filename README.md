@@ -81,8 +81,10 @@ bash $R deps    --skill <名> [--fast] [--json]       # 安装前只读依赖预
 bash $R audit   --skill <名> --repo <url> --commit <hash> --verdict P2   # 安全审计报告
 bash $R origin  --skill <名> --repo <url> --branch main --verdict P2     # 来源登记卡
 bash $R record  --skill <名> --action install --commit <hash>            # 安装记录
-bash $R check   --skill <名> | --all                 # 检查更新（只读）
+bash $R check   --skill <名> | --all [--exit-code]   # 检查更新（只读）；--exit-code：落后→10
+bash $R status  [--refresh] [--json] [--exit-code]   # 更新台账：一屏看全部技能的版本状态
 bash $R update  --skill <名> [--yes]                 # 执行更新（默认计划模式）
+bash $R update  --all [--yes]                        # 批量更新所有落后技能
 bash $R guide   scaffold|refresh|impact|path --skill <名>                # 使用指南
 bash $R diff    --local <本地> --repo <上游>          # 逐文件 md5 比对
 bash $R doctor                                       # 七项自检
@@ -134,9 +136,23 @@ zys-skill-installer/
 ├── SKILL.md                    # 技能入口：流程、纪律、能力边界
 ├── run.sh                      # 命令分发入口
 ├── config.example.json         # 配置模板（复制为 config.json 后可固定报告落位）
+├── CONTRIBUTING.md             # 参与贡献：提交前必跑、不可改契约
 ├── scripts/                    # 各子命令实现
 ├── references/                 # 流程细则、审计口径、落位规则
+├── tests/                      # 最小回归集（python -m unittest discover -s tests）
 └── _audits/                    # 审计报告与安装记录（运行时生成，随安装保留）
+```
+
+---
+
+## 参与贡献
+
+改动前请读 [CONTRIBUTING.md](CONTRIBUTING.md)：其中列了**提交前必跑的四条命令**、**五处不可随意改动的契约**（退出码、来源卡字段、六档优先级、覆写范围、`--yes` 门），以及新增子命令时需同步的四个位置。
+
+最小校验：
+
+```bash
+bash run.sh doctor && python -m unittest discover -s tests -v
 ```
 
 ---

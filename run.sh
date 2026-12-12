@@ -4,6 +4,10 @@
 # 本机路径一律由 WB_HOME 推导：环境变量可覆盖，默认 $HOME/.workbuddy
 # 迁移或换用户时零改动（不再硬编码任何用户名）
 
+# 严格模式：未定义变量与管道失败即报错。
+# 刻意不启用 -e —— doctor 需逐项容错跑完七项，遇错即退会让"体检"失去意义。
+set -uo pipefail
+
 WB_HOME="${WORKBUDDY_HOME:-$HOME/.workbuddy}"
 
 VENV_PY="${WORKBUDDY_PYTHON:-$WB_HOME/binaries/python/envs/default/Scripts/python.exe}"
@@ -42,10 +46,13 @@ usage() {
                                        生成/追加 安装记录（文件名随动作日期改名）
 
 更新类
-  bash run.sh check  --skill <name> [--deep]        只检查是否落后（默认 commit 级；--deep 下载比对）
-  bash run.sh check  --all                          批量体检（只报告，不更新）
-  bash run.sh update --skill <name> [--yes] [--force]   执行更新（默认计划模式，需 --yes 落盘）
-  bash run.sh update --group <GroupName> [--yes]    整组逐个更新 + 汇总
+  bash run.sh check  --skill <name> [--deep] [--exit-code]   只检查是否落后（默认 commit 级）
+  bash run.sh check  --all [--json] [--exit-code]            批量体检（只报告，不更新）
+  bash run.sh status [--refresh] [--group <G>] [--json] [--exit-code]
+                                       更新台账：总览上次体检；--refresh 联网体检并落盘
+  bash run.sh update --skill <name> [--yes] [--force] [--strict-verify]   执行更新（默认计划模式）
+  bash run.sh update --all [--yes] [--strict-verify]        批量更新所有落后技能（串行）
+  bash run.sh update --group <GroupName> [--yes]            整组逐个更新 + 汇总
 
 依赖预检
   bash run.sh deps [--skill <name>] [--json] [--fast] [--scan-browsers]
@@ -286,6 +293,10 @@ case "$cmd" in
     sub="$cmd"; shift; check_env; dep_check
     exec "$VENV_PY" "$UPD" "$sub" "$@"
     ;;
+  status)
+    shift; check_env; dep_check
+    exec "$VENV_PY" "$UPD" status "$@"
+    ;;
   guide)
     shift; check_env; dep_check
     exec "$VENV_PY" "$GUIDE" "$@"
@@ -301,9 +312,10 @@ case "$cmd" in
       diff|diff-skills|diff-skills.py) exec "$VENV_PY" "$DIFF" --help ;;
       origin|audit|record) exec "$VENV_PY" "$OPS" "${1}" --help ;;
       check|update) exec "$VENV_PY" "$UPD" "${1}" --help ;;
+      status) exec "$VENV_PY" "$UPD" status --help ;;
       guide) exec "$VENV_PY" "$GUIDE" "${1}" --help ;;
       deps) exec "$VENV_PY" "$PROBE" --help ;;
-      *) echo "[ERR] 未知脚本：$1（可用：diff / origin / audit / record / check / update / guide / deps）"; exit 1 ;;
+      *) echo "[ERR] 未知脚本：$1（可用：diff / origin / audit / record / check / update / status / guide / deps）"; exit 1 ;;
     esac
     ;;
   diff)

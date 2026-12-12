@@ -14,7 +14,7 @@ description_zh: 技能安装助手：从GitHub安装、审计、更新与卸载A
 description_en: Install, audit, update and cleanly uninstall Agent Skills from GitHub into ~/.workbuddy/skills, including collection grouping, dependency verification and rollback.
 display_name_en: ZYS Skill Installer
 slug: zys-skill-installer
-version: 1.9.1
+version: 1.10.0
 author: 周永三
 author_email: izhouyongsan@agent.qq.com
 author_url: https://zhouyongsan.cn
@@ -248,36 +248,54 @@ python -c "import json,collections,os;d=json.load(open(os.path.expanduser('~/.wo
 
 坑 5（脚本误报撤销失败）与坑 6（清理自动生成目录误删 `config.json` 导致授权失效）见 `references/pitfalls.md`。
 
-### 9. 更新已装技能（v1.2，命令化）
+### 9. 更新管理（台账 · 检查 · 更新）
 
 **铁律：只更已装的、绝不覆盖用户自定义配置。**
 
+分三层：**看全局（status）→ 判单个（check）→ 改文件（update）**。
+
 ```bash
 R=~/.workbuddy/skills/zys-skill-installer/run.sh
-bash $R check  --skill <名>                 # 只检查：commit 级，零下载
-bash $R check  --all                        # 批量体检：只报告哪些落后
+
+# ① 台账：全量版本状态一屏看完
+bash $R status --refresh                    # 联网体检并落盘（首次必须先跑）
+bash $R status                              # 读上次台账，零网络、秒出
+bash $R status --json --exit-code           # 机器可读；有落后→10，上游不可达→11
+
+# ② 检查：只读，零写盘
+bash $R check  --skill <名>                 # 单技能：commit 级，零下载
+bash $R check  --all [--exit-code]          # 批量体检：只报告哪些落后
 bash $R check  --skill <名> --deep          # 深度：下载后给文件级差异
-bash $R update --skill <名>                 # 计划模式：打印覆盖/新增/本地独有，不写盘
-bash $R update --skill <名> --yes           # 执行：备份 → 覆盖 → 复验 → 记录 → 回写 commit
+
+# ③ 更新：默认计划模式，加 --yes 才落盘
+bash $R update --skill <名>                 # 打印覆盖/新增/本地独有，不写盘
+bash $R update --skill <名> --yes           # 备份 → 覆盖 → 复验 → 记录 → 回写 commit
+bash $R update --all --yes                  # 批量更新所有落后（串行 + 汇总）
 bash $R update --group <GroupName> --yes    # 整组逐个更新 + 汇总表
 ```
 
-**十条执行约束（已固化进脚本，不必每次人工重复判断）**
+**台账（status）说明**：落盘于 `<数据根>/.skill-update-status.json`，记录每个可判技能的
+本地 commit / 上游 commit / 状态 / 检查时刻。`--refresh` 才联网，其余时候零请求——
+这是"管理"与"逐条敲命令"的差别：**先看全局，再决定动谁**。
+
+**十四条执行约束（已固化进脚本，不必每次人工重复判断）**
 
 | # | 约束 |
 | --- | --- |
 | 1 | 默认 **commit 级**判定；`--deep` 才下载做文件级比对 |
 | 2 | 无登记卡 / 无 commit / 上游不可达 → **报「无更新依据」并停止**，绝不猜仓库（自建技能即属此类） |
 | 3 | 本地有补丁或 `local_only` → **覆盖 + 打印补丁清单要求重施**，不做三方合并 |
-| 4 | 备份到 `~/.workbuddy/backups/<repo>-<时间戳>/`，**不自动清理**；`doctor` 超 10 份告警 |
+| 4 | 备份到 `<数据根>/backups/<repo>-<时间戳>/`，**不自动清理**；`doctor` 超 10 份告警 |
 | 5 | `--force` 允许 commit 相同也重下（怀疑本地被改坏时） |
-| 6 | 组更新**串行**逐个 + 汇总表（已更新 / 已最新 / 无来源 / 失败） |
+| 6 | 批量更新（`--all` / `--group`）**串行**逐个 + 汇总表（已更新 / 已最新 / 无来源 / 失败） |
 | 7 | **不改 `version`**（尊重上游），只记「旧 commit → 新 commit」 |
 | 8 | 下载 / 解压失败 **零改动**；备份不成功即中止 |
 | 9 | 下载先走默认通道；仅当设置了 `SKILL_HTTPS_PROXY` 才追加一次代理尝试，均失败即停 |
-| 10 | `check` 只读；`update` 未加 `--yes` 只出计划 |
+| 10 | `check` / `status` 无 `--refresh` 时只读；`update` 未加 `--yes` 只出计划 |
 | 11 | **下载包哈希锚定**（TOFU）：同一 commit 的 zip sha256 与上次记录不同 → 默认**告警并继续**，`--strict-verify` 下**中止（退出码 7）**；仅当 commit 相同时才可比 |
 | 12 | **zip-slip 防护**：解压逐条校验目标路径必须落在临时目录内，越界条目一律拒绝（`update` 遇越界直接中止，`check --deep` 仅告警） |
+| 13 | **退出码可供脚本判定**：`check` / `status` 加 `--exit-code` → 有落后 `10`、上游不可达 `11`；不加则恒 `0`（人读场景） |
+| 14 | **台账只落数据根、不进仓库**：`status` 写入 `<数据根>/.skill-update-status.json`，无台账时读档报错并提示先 `--refresh`（退出码 3） |
 
 **脚本未覆盖、必须人工核查的三件事**
 
@@ -343,7 +361,8 @@ bash $R origin  --skill <名> --repo <url> --branch main --verdict P2   # 来源
 bash $R audit   --skill <名> --repo <url> --commit <hash> --verdict P2 # 安全审计报告
 bash $R record  --skill <名> --action install --commit <hash>          # 安装记录
 bash $R resolve --workspace "<cwd>" [--skill <名>]                  # 只判定落位（1–6 档；给 --skill 时叠加归集细分）
-bash $R check   --skill <名> | --all                                   # 检查更新（只读）
+bash $R check   --skill <名> | --all [--exit-code]                     # 检查更新（只读）
+bash $R status  [--refresh] [--json] [--exit-code]                     # 更新台账（全量总览）
 bash $R update  --skill <名> [--yes]                                   # 执行更新（默认计划模式）
 bash $R guide   scaffold|refresh|impact|path --skill <名>               # 使用指南（生成/刷锚点/影响/路径）
 bash $R deps    --skill <名> [--fast] [--json]                         # 只读依赖预检（安装前跑）
@@ -389,6 +408,15 @@ bash $R help origin                                                    # 透传 
 | `_audits/` | 本机产物默认落位（**已被 `.gitignore` 排除，禁止随包分发**） |
 
 ## 变更记录
+
+- **1.10.0（2026-12-12）**：**从「更新命令」升级为「更新管理」**——① 新增 `status` 子命令：
+  全量台账（技能 / 本地 commit / 上游 commit / 状态 / 检查时刻），`--refresh` 联网体检并落盘到
+  `<数据根>/.skill-update-status.json`，不加参数则读上次结果、**零网络**；`--json` 供程序读。② 新增
+  `update --all`：批量更新所有落后技能（串行 + 汇总），补齐原先只有单技能与整组两条路径的空档。
+  ③ `check` / `status` 新增 `--exit-code`：有落后 → `10`、上游不可达 → `11`，使「是否有更新」
+  可被定时任务判定（此前恒返回 0，只能人读）。④ **可维护性**：新增 `tests/`（9 条最小用例：档位解析 /
+  三分类差异 / 状态保全白名单 / 地址白名单 / zip-slip）与 `CONTRIBUTING.md`；`run.sh` 启用
+  `set -uo pipefail`（刻意不启用 `-e`，以保留 `doctor` 的逐项容错）。
 
 - **1.9.1（2026-12-12）**：**安全加固**——① **zip-slip 防护**：`update-skill.py` 原用 `extractall`
   直解压，恶意包可借 `../` 或绝对路径写出临时目录；改为 `safe_extract()` 逐条校验目标路径必须落在解压目录内，

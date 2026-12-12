@@ -5,6 +5,31 @@
 
 ---
 
+## v1.10.0 · 2026-12-12
+
+**性质**：minor——把「更新命令」升级为「更新管理」。不改变既有命令的语义与退出码。
+
+### 变更
+
+- **新增 `status` 子命令（更新台账）**：
+  - `status --refresh`：对全部有来源卡的技能做一次 commit 级体检，落盘 `<数据根>/.skill-update-status.json`（`generatedAt` / `count` / `entries[]`）；
+  - `status`：只读台账，**零网络**；无台账时报错并提示先 `--refresh`（退出码 3）；
+  - `status --json`：机器可读；`--group` 限组。
+- **新增 `update --all`**：批量更新所有 `BEHIND` 技能，**串行**执行 + 汇总表（补齐原「单技能 / 整组」之外的空档）。
+- **新增 `--exit-code`**（`check` / `status`）：有落后 → `10`，上游不可达 → `11`，否则 `0`。不加该参数时仍恒返回 `0`（人读场景），保持向后兼容。
+- **可维护性**：新增 `tests/test_core.py`（9 条用例，零第三方依赖）；新增 `CONTRIBUTING.md`（提交前必跑清单、五处不可改契约、新增子命令需同步的四处）；`run.sh` 顶部启用 `set -uo pipefail`。
+- **文档**：`SKILL.md` 第 9 节由「更新已装技能」重写为「更新管理（台账 · 检查 · 更新）」，执行约束由 10 条扩为 14 条；工具入口表补 `status`。
+
+### 验收
+
+- `status`（无台账）→ 退出码 **3** 并提示先 `--refresh`；`status --refresh` → 落盘成功，本机实测识别 **5 个落后**技能（`darwin-skill` / `huashu-design` / `huashu-excel` / `huashu-md-html` / `huashu-report`）。
+- `status --exit-code` → **10**；`check --all --exit-code` → **10**（两者一致）。
+- `update --all` 在「无可判目标」场景 → 打印「落后 0 个」、退出码 **0**，不触发任何下载。
+- `run.sh` 启用严格模式后回归：`doctor` 退出码 0、`deps --json` 输出合法 JSON，原功能未受影响。
+- `python -m unittest discover -s tests -v` → **9 项全绿**（档 1/3/6、三分类差异、白名单正反例、地址白名单正反例、zip-slip）。
+
+---
+
 ## v1.9.1 · 2026-12-12
 
 **性质**：patch——安全加固（不改变主链路语义，但新增一个可选校验开关与一个退出码）。

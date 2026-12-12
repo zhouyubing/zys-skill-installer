@@ -267,6 +267,19 @@ def iter_installed_skills(group=None):
     return out
 
 
+STATUS_FILE = os.path.join(DATA_HOME, ".skill-update-status.json")
+
+
+def iter_origin_skills(group=None):
+    """只返回有来源登记卡（能判更新）的技能名；自建技能天然无更新依据。"""
+    out = []
+    for s in iter_installed_skills(group=group):
+        sd = ops.find_skill_dir(s)
+        if sd and ops.load_origin(sd).get("repo"):
+            out.append(s)
+    return out
+
+
 def do_check_all(json_out=False):
     skills = iter_installed_skills()
     rows = []
@@ -281,6 +294,66 @@ def do_check_all(json_out=False):
     behind = [r for r in rows if r["status"] == "BEHIND"]
     print(f"\n汇总：{len(rows)} 个可判，落后 {len(behind)} 个" + (f"：{', '.join(r['skill'] for r in behind)}" if behind else ""), file=sys.stderr)
     return rows
+
+
+# ---------- status（更新台账） ----------
+
+def do_status(refresh=False, group=None, json_out=False, exit_code=False):
+    """更新台账：--refresh 联网体检并落盘；无参则读上次结果（零网络）。"""
+    if refresh:
+        entries = []
+        for s in iter_origin_skills(group):
+            sd = ops.find_skill_dir(s)
+            if not sd:
+                continue
+            origin = ops.load_origin(sd)
+            r = judge(sd, origin)
+            entries.append({
+                "skill": s,
+                "status": r.get("status", ""),
+                "local": r.get("local", origin.get("commit", "")),
+                "upstream": r.get("upstream", ""),
+                "repo": r.get("repo", origin.get("repo", "")),
+                "branch": r.get("branch", origin.get("branch", "main")),
+                "reason": r.get("reason", ""),
+                "checkedAt": ops.now_min(),
+            })
+        data = {"generatedAt": ops.now_min(), "count": len(entries), "entries": entries}
+        try:
+            parent = os.path.dirname(STATUS_FILE)
+            if parent:
+                os.makedirs(parent, exist_ok=True)
+            with open(STATUS_FILE, "w", encoding="utf-8") as f:
+                json.dump(data, f, ensure_ascii=False, indent=1)
+        except OSError as e:
+            print(f"[WARN] 台账写入失败（不影响本次输出）：{e}", file=sys.stderr)
+    else:
+        if not os.path.isfile(STATUS_FILE):
+            print(f"[ERR] 尚无更新台账：{STATUS_FILE}", file=sys.stderr)
+            print("      先跑：bash run.sh status --refresh", file=sys.stderr)
+            return 3
+        with open(STATUS_FILE, encoding="utf-8") as f:
+            data = json.load(f)
+
+    entries = data.get("entries", [])
+    behind = [e for e in entries if e.get("status") == "BEHIND"]
+    unreachable = [e for e in entries if e.get("status") == "UNREACHABLE"]
+
+    if json_out:
+        print(json.dumps(data, ensure_ascii=False, indent=1))
+    else:
+        print(f"更新台账（生成于 {data.get('generatedAt', '?')}，可判技能 {len(entries)} 个）\n")
+        print(f"  {'技能':<30}{'本地':<10}{'上游':<10}{'状态':<14}依据")
+        print(f"  {'-' * 30}{'-' * 10}{'-' * 10}{'-' * 14}{'-' * 24}")
+        for e in entries:
+            print(f"  {e.get('skill', ''):<30}{fmt(e.get('local')):<10}{fmt(e.get('upstream')):<10}"
+                  f"{e.get('status', ''):<14}{e.get('reason', '')[:30]}")
+        print(f"\n  落后 {len(behind)} 个" + (f"：{', '.join(e['skill'] for e in behind)}" if behind else "")
+              + (f"；上游不可达 {len(unreachable)} 个：{', '.join(e['skill'] for e in unreachable)}" if unreachable else ""))
+
+    if exit_code:
+        return 10 if behind else (11 if unreachable else 0)
+    return 0
 
 
 # ---------- update ----------
@@ -439,6 +512,29 @@ def do_update_one(skill, apply=False, force=False, strict_verify=False):
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+def do_update_all(apply=False, strict_verify=False):
+    """批量更新所有落后的技能（串行 + 汇总）。"""
+    targets = []
+    for s in iter_origin_skills():
+        sd = ops.find_skill_dir(s)
+        if not sd:
+            continue
+        if judge(sd, ops.load_origin(sd))["status"] == "BEHIND":
+            targets.append(s)
+    print(f"可判技能中落后 {len(targets)} 个" + (f"：{', '.join(targets)}" if targets else ""))
+    if not targets:
+        return 0
+    results = []
+    for s in targets:   # 串行，避免代理并发失败
+        results.append((s, do_update_one(s, apply=apply, strict_verify=strict_verify)))
+    print("\n=== 汇总 ===")
+    label = {0: "已更新/已最新", 2: "无更新依据", 3: "下载或解压失败", 4: "备份失败",
+             5: "复验失败", 7: "包哈希变化（已中止）", 1: "目录不存在"}
+    for s, c in results:
+        print(f"  {s:<34} {label.get(c, c)}")
+    return 0 if all(c in (0, 2) for _, c in results) else 6
+
+
 def do_update_group(group, apply=False, strict_verify=False):
     skills = iter_installed_skills(group=group)
     print(f"组 {group}：{len(skills)} 个技能")
@@ -466,10 +562,19 @@ def main():
     c.add_argument("--all", action="store_true")
     c.add_argument("--deep", action="store_true", help="下载后做文件级比对（成本高）")
     c.add_argument("--json", action="store_true")
+    c.add_argument("--exit-code", action="store_true",
+                   help="有落后 → 10；上游不可达 → 11（供定时任务判定）")
+
+    st = sub.add_parser("status", help="更新台账：总览上次体检结果；--refresh 联网体检并落盘")
+    st.add_argument("--refresh", action="store_true", help="联网检查并写台账（较慢）")
+    st.add_argument("--group", default=None)
+    st.add_argument("--json", action="store_true")
+    st.add_argument("--exit-code", action="store_true", help="有落后 → 10；上游不可达 → 11")
 
     u = sub.add_parser("update", help="执行更新（默认计划模式，需 --yes 落盘）")
     u.add_argument("--skill", default=None)
     u.add_argument("--group", default=None)
+    u.add_argument("--all", action="store_true", help="批量更新所有落后技能（串行）")
     u.add_argument("--yes", action="store_true", help="确认写盘")
     u.add_argument("--force", action="store_true", help="commit 相同也强制重下")
     u.add_argument("--strict-verify", action="store_true",
@@ -478,15 +583,25 @@ def main():
     a = ap.parse_args()
     if a.cmd == "check":
         if a.all:
-            do_check_all(json_out=a.json)
+            rows = do_check_all(json_out=a.json)
+            if a.exit_code:
+                stat = [r.get("status") for r in (rows or [])]
+                return 10 if "BEHIND" in stat else (11 if "UNREACHABLE" in stat else 0)
             return 0
         if not a.skill:
             print("[ERR] 需要 --skill 或 --all", file=sys.stderr)
             return 2
-        do_check_one(a.skill, deep=a.deep, json_out=a.json)
+        r = do_check_one(a.skill, deep=a.deep, json_out=a.json)
+        if a.exit_code and r:
+            return 10 if r.get("status") == "BEHIND" else (11 if r.get("status") == "UNREACHABLE" else 0)
         return 0
 
+    if a.cmd == "status":
+        return do_status(refresh=a.refresh, group=a.group, json_out=a.json, exit_code=a.exit_code)
+
     if a.cmd == "update":
+        if a.all:
+            return do_update_all(apply=a.yes, strict_verify=a.strict_verify)
         if a.group:
             return do_update_group(a.group, apply=a.yes, strict_verify=a.strict_verify)
         if not a.skill:
