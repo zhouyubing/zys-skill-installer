@@ -22,7 +22,13 @@
 
 ### 验收
 
-<!-- 待回填 -->
+- `check_skill.py --stage publish`：安装态与仓库副本**各跑一次**，均 **0 BLOCK / 敏感命中 0**；仅剩「`_audits/` 不在白名单」提示，属预期（该目录为运行时数据，已在 `edition.json` 的 `runtime` 声明并排除出包）。
+- `check_drift.py`：双态一致 **22 个文件**；`check_consistency.py`：六方对账通过（仅「tag 滞后 v1.7.0 < 1.8.0」，按 pre 阶段约定不打 tag）。
+- `run.sh doctor`：解释器 / 6 脚本编译 / 根联接 / 无重名 全部 OK，无 `[ERR]`。
+- `run.sh deps --json --fast`：输出合法 JSON（含 `python / browser / ffmpeg / node` 等键）。
+- 路径覆盖判据：`WORKBUDDY_HOME=/tmp/x` 下 `check --all` 读的是 `/tmp/x/skills`（输出「共 0 个技能」），证明执行层已跟随数据根。
+- `resolve --self-test`：无参 → 用法错误并退出 2；带路径 → 正常输出档位与依据。
+- 残留复核：`grep -rn "7899|memory-topics|周老师|C:\Users\Administrator"` = **0**；`grep -c "^slug:"` = **1**。
 
 ---
 
