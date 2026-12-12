@@ -5,6 +5,24 @@
 
 ---
 
+## v1.9.1 · 2026-12-12
+
+**性质**：patch——安全加固（不改变主链路语义，但新增一个可选校验开关与一个退出码）。
+
+### 变更
+
+- **zip-slip 防护（SEC1）**：`update-skill.py` 的 2 处 `zf.extractall()` 改为 `safe_extract()`——逐条判定条目目标路径必须落在解压目录内，含 `../` 或绝对路径的条目一律拒收。`update` 遇越界条目**中止并保持本地零改动**（退出码 3）；`check --deep` 遇越界仅告警（只读场景不阻断）。
+- **仓库地址白名单（SEC5）**：`repo_path()` 增加 `owner/repo` 形态正则校验，不合规返回空串；`judge()` 新增 `BAD_REPO` 状态，避免把畸形地址拼进 `codeload` URL。
+- **下载包哈希锚定（F3 / SEC2，TOFU 模式）**：来源卡新增 `lastDownload: {commit, zipSha256, at}`。同一 commit 的下载包 sha256 与上次记录不一致时，默认**告警并继续**（GitHub 重打包可能造成字节差异，硬中止会误伤），新增 `--strict-verify` 时**中止（退出码 7）**。仅当 commit 相同才可比——commit 变了本就该换包。
+
+### 验收
+
+- **zip-slip**：构造含 `../../escaped.txt` 与 `/abs/evil.txt` 的恶意 zip → 两条均被拒（返回 `['../../escaped.txt', '/abs/evil.txt']`），正常文件 `SKILL.md` 落地，越界文件在临时目录内外**均未写出**。
+- **repo_path**：4 种合法输入（含 `.git`、尾斜杠、裸 `owner/repo`）规整正确；6 种非法输入（`gitlab` 域名、`owner`、`owner/repo/extra`、含空格、空串、`None`）全部返回空串。端到端：畸形 `repo` → `check` 输出 `BAD_REPO 仓库地址不合规`。
+- **哈希锚点**（隔离 `WORKBUDDY_HOME`）：首次 `update --yes` → 写入 `lastDownload`（commit `abd385b` + `zipSha256 2ca7ec…`）；篡改哈希后 `--force --yes` → 告警但仍完成更新；再篡改 + `--strict-verify` → **退出码 7**，报错含「哈希与上次记录不同」「本地零改动」。
+
+---
+
 ## v1.9.0 · 2026-12-12
 
 **性质**：minor——健壮性与免责（快赢包）。不改变安装 / 更新主链路。

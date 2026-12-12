@@ -14,7 +14,7 @@ description_zh: 技能安装助手：从GitHub安装、审计、更新与卸载A
 description_en: Install, audit, update and cleanly uninstall Agent Skills from GitHub into ~/.workbuddy/skills, including collection grouping, dependency verification and rollback.
 display_name_en: ZYS Skill Installer
 slug: zys-skill-installer
-version: 1.9.0
+version: 1.9.1
 author: 周永三
 author_email: izhouyongsan@agent.qq.com
 author_url: https://zhouyongsan.cn
@@ -276,6 +276,8 @@ bash $R update --group <GroupName> --yes    # 整组逐个更新 + 汇总表
 | 8 | 下载 / 解压失败 **零改动**；备份不成功即中止 |
 | 9 | 下载先走默认通道；仅当设置了 `SKILL_HTTPS_PROXY` 才追加一次代理尝试，均失败即停 |
 | 10 | `check` 只读；`update` 未加 `--yes` 只出计划 |
+| 11 | **下载包哈希锚定**（TOFU）：同一 commit 的 zip sha256 与上次记录不同 → 默认**告警并继续**，`--strict-verify` 下**中止（退出码 7）**；仅当 commit 相同时才可比 |
+| 12 | **zip-slip 防护**：解压逐条校验目标路径必须落在临时目录内，越界条目一律拒绝（`update` 遇越界直接中止，`check --deep` 仅告警） |
 
 **脚本未覆盖、必须人工核查的三件事**
 
@@ -387,6 +389,14 @@ bash $R help origin                                                    # 透传 
 | `_audits/` | 本机产物默认落位（**已被 `.gitignore` 排除，禁止随包分发**） |
 
 ## 变更记录
+
+- **1.9.1（2026-12-12）**：**安全加固**——① **zip-slip 防护**：`update-skill.py` 原用 `extractall`
+  直解压，恶意包可借 `../` 或绝对路径写出临时目录；改为 `safe_extract()` 逐条校验目标路径必须落在解压目录内，
+  越界条目拒收（`update` 遇越界**中止并零改动**，`check --deep` 仅告警）。② **仓库地址白名单**：`repo_path()`
+  增加 `owner/repo` 形态校验，不合规返回空串，`judge()` 新增 `BAD_REPO` 状态，避免把畸形地址拼进
+  `codeload` URL。③ **下载包哈希锚定（TOFU）**：来源卡新增 `lastDownload{commit,zipSha256,at}`；
+  同一 commit 的包哈希变化时默认告警、`--strict-verify` 下中止（**退出码 7**）——用于检出「同 commit
+  内容被替换」这类供应链攻击。
 
 - **1.9.0（2026-12-12）**：**健壮性与免责（快赢包）**——① **修首跑崩溃**：`doctor` 第 3、5 项在 `skills`
   目录不存在（新用户首次运行 / `WORKBUDDY_HOME` 指向新位置）时直接 `os.listdir` 抛 `FileNotFoundError`

@@ -117,6 +117,28 @@ def curl_download(url, dest):
     return False, ""
 
 
+def safe_extract(zf, dest):
+    """解压并拒绝越界条目（zip-slip 防护）。返回被拒条目列表。
+
+    不使用 extractall：逐条判定目标路径必须落在 dest 之内，
+    含绝对路径或 `..` 的条目一律拒绝，防止恶意包写出临时目录。
+    """
+    dest_abs = os.path.abspath(dest)
+    bad = []
+    for name in zf.namelist():
+        if name.endswith("/"):
+            continue
+        target = os.path.abspath(os.path.join(dest, name))
+        if not (target == dest_abs or target.startswith(dest_abs + os.sep)):
+            bad.append(name)
+            continue
+        parent = os.path.dirname(target) or dest_abs
+        os.makedirs(parent, exist_ok=True)
+        with zf.open(name) as src, open(target, "wb") as out:
+            shutil.copyfileobj(src, out)
+    return bad
+
+
 def locate_skill_root(extract_dir, skill):
     """在解压树中定位目标技能根（支持根级 / 子目录 / 集合内）。"""
     if os.path.isfile(os.path.join(extract_dir, "SKILL.md")):
@@ -142,6 +164,8 @@ def judge(skill_dir, origin, branch=None, force=False):
     repo = (origin or {}).get("repo", "")
     if not repo:
         return {"status": "NO_ORIGIN", "reason": "无来源登记卡（自建技能 / 未登记来源）→ 无更新依据"}
+    if not repo_path(repo):
+        return {"status": "BAD_REPO", "reason": f"仓库地址不合规（需 owner/repo 或 github 链接）：{repo}"}
     local_commit = (origin or {}).get("commit", "")
     if not local_commit:
         return {"status": "NO_COMMIT", "reason": "登记卡缺 commit → 无法判定（不猜仓库、不猜版本）"}
@@ -188,7 +212,10 @@ def do_check_one(skill, deep=False, json_out=False):
             ok, ch = curl_download(url, z)
             if ok:
                 with zipfile.ZipFile(z) as zf:
-                    zf.extractall(tmp)
+                    bad = safe_extract(zf, tmp)
+                if bad:
+                    print(f"[WARN] 已拒绝 {len(bad)} 个越界条目（zip-slip）："
+                          f"{', '.join(bad[:3])}", file=sys.stderr)
                 root = locate_skill_root(tmp, skill)
                 if root:
                     r["diff"] = diff_tree(sd, root)
@@ -211,8 +238,15 @@ def do_check_one(skill, deep=False, json_out=False):
     return r
 
 
+REPO_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9][A-Za-z0-9_.-]*$")
+
+
 def repo_path(repo):
-    return re.sub(r"^https?://github\.com/", "", repo).rstrip("/").removesuffix(".git")
+    """规整为 owner/repo；不合规返回空串（由调用方按 BAD_REPO 处理）。"""
+    p = re.sub(r"^https?://github\.com/", "", (repo or "").strip()).rstrip("/")
+    if p.endswith(".git"):
+        p = p[:-4]
+    return p if REPO_RE.match(p) else ""
 
 
 def iter_installed_skills(group=None):
@@ -258,7 +292,7 @@ def backup_dir(repo, skill):
     return dst
 
 
-def do_update_one(skill, apply=False, force=False):
+def do_update_one(skill, apply=False, force=False, strict_verify=False):
     sd = ops.find_skill_dir(skill)
     if not sd:
         print(f"[ERR] 技能目录不存在：{skill}", file=sys.stderr)
@@ -276,7 +310,7 @@ def do_update_one(skill, apply=False, force=False):
     r = judge(sd, origin, force=force)
     status = r["status"]
 
-    if status in ("NO_ORIGIN", "NO_COMMIT", "UNREACHABLE"):
+    if status in ("NO_ORIGIN", "NO_COMMIT", "UNREACHABLE", "BAD_REPO"):
         print(f"[{status}] {skill}：{r['reason']}", file=sys.stderr)
         return 2
     if status == "LATEST":
@@ -293,8 +327,24 @@ def do_update_one(skill, apply=False, force=False):
         if not ok:
             print("[ERR] 下载失败（默认通道" + ("与代理" if PROXY else "") + "均失败）。提示：如需走代理，设置环境变量 SKILL_HTTPS_PROXY 后重试。", file=sys.stderr)
             return 3
+        zip_sha = ops.sha256_file(z)
+        prev_dl = origin.get("lastDownload") or {}
+        prev_sha = prev_dl.get("zipSha256", "")
+        verify_note = ""
+        if prev_dl.get("commit") == r["upstream"] and prev_sha and prev_sha != zip_sha:
+            msg = (f"同一 commit（{fmt(r['upstream'])}）的下载包哈希与上次记录不同："
+                   f"{prev_sha[:12]} → {zip_sha[:12]}")
+            if strict_verify:
+                print(f"[ERR] {msg}；--strict-verify 下中止（本地零改动）", file=sys.stderr)
+                return 7
+            print(f"  ⚠️ {msg}（可能上游重打包；加 --strict-verify 可强制中止）")
+            verify_note = "；下载包哈希与上次不同（已告警）"
         with zipfile.ZipFile(z) as zf:
-            zf.extractall(tmp)
+            bad = safe_extract(zf, tmp)
+        if bad:
+            print(f"[ERR] 压缩包含 {len(bad)} 个越界条目（zip-slip），更新中止（本地零改动）："
+                  f"{', '.join(bad[:3])}", file=sys.stderr)
+            return 3
         new_root = locate_skill_root(tmp, skill)
         if not new_root:
             print("[ERR] 解压后未找到 SKILL.md，更新中止（本地零改动）", file=sys.stderr)
@@ -360,6 +410,7 @@ def do_update_one(skill, apply=False, force=False):
             "bytes": ops.dir_stats(sd)[1],
             "skillMdSha256": ops.sha256_file(os.path.join(sd, "SKILL.md")),
             "previousCommit": r["local"],
+            "lastDownload": {"commit": r["upstream"], "zipSha256": zip_sha, "at": ops.now_min()},
         })
         ops.save_origin(sd, origin)
 
@@ -367,6 +418,7 @@ def do_update_one(skill, apply=False, force=False):
         note = f"更新 {fmt(r['local'])} → {fmt(r['upstream'])}；覆盖 {len(d['changed'])}、新增 {len(d['repo_added'])}、保留本地独有 {len(d['local_only'])}；备份 {os.path.basename(bdir)}"
         if patches:
             note += "；需重施补丁 " + str(len(patches)) + " 项"
+        note += verify_note
         subprocess.run([
             sys.executable, os.path.join(HERE, "artifact-ops.py"), "record",
             "--skill", skill, "--action", "update", "--commit", r["upstream"],
@@ -387,15 +439,16 @@ def do_update_one(skill, apply=False, force=False):
         shutil.rmtree(tmp, ignore_errors=True)
 
 
-def do_update_group(group, apply=False):
+def do_update_group(group, apply=False, strict_verify=False):
     skills = iter_installed_skills(group=group)
     print(f"组 {group}：{len(skills)} 个技能")
     results = []
     for s in skills:   # 串行，避免代理并发失败
-        code = do_update_one(s, apply=apply)
+        code = do_update_one(s, apply=apply, strict_verify=strict_verify)
         results.append((s, code))
     print("\n=== 汇总 ===")
-    label = {0: "已最新/已更新", 2: "无更新依据", 3: "下载或解压失败", 4: "备份失败", 5: "复验失败", 1: "目录不存在"}
+    label = {0: "已最新/已更新", 2: "无更新依据", 3: "下载或解压失败", 4: "备份失败",
+             5: "复验失败", 7: "包哈希变化（已中止）", 1: "目录不存在"}
     for s, c in results:
         print(f"  {s:<34} {label.get(c, c)}")
     bad = [s for s, c in results if c not in (0, 2)]
@@ -419,6 +472,8 @@ def main():
     u.add_argument("--group", default=None)
     u.add_argument("--yes", action="store_true", help="确认写盘")
     u.add_argument("--force", action="store_true", help="commit 相同也强制重下")
+    u.add_argument("--strict-verify", action="store_true",
+                   help="同一 commit 的下载包哈希与上次记录不同时中止（默认仅告警）")
 
     a = ap.parse_args()
     if a.cmd == "check":
@@ -433,11 +488,11 @@ def main():
 
     if a.cmd == "update":
         if a.group:
-            return do_update_group(a.group, apply=a.yes)
+            return do_update_group(a.group, apply=a.yes, strict_verify=a.strict_verify)
         if not a.skill:
             print("[ERR] 需要 --skill 或 --group", file=sys.stderr)
             return 2
-        return do_update_one(a.skill, apply=a.yes, force=a.force)
+        return do_update_one(a.skill, apply=a.yes, force=a.force, strict_verify=a.strict_verify)
     return 0
 
 
