@@ -32,9 +32,11 @@ import sys
 import datetime
 
 # 数据根：WORKBUDDY_HOME 优先，默认 ~/.workbuddy（与 run.sh 同一口径）
-DATA_HOME = os.environ.get("WORKBUDDY_HOME") or os.path.join(os.path.expanduser("~"), ".workbuddy")
-SKILLS_ROOT = os.path.join(DATA_HOME, "skills")
-INSTALLER_DIR = os.path.join(SKILLS_ROOT, "zys-skill-installer")
+# 路径：技能根 / 数据根统一从 _paths 取（自我定位优先，不绑死任何客户端目录）
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import _paths  # noqa: E402
+SKILLS_ROOT, DATA_HOME = _paths.SKILLS_ROOT, _paths.DATA_HOME
+INSTALLER_DIR = _paths.SKILL_DIR          # 本技能自身所在目录（比按名拼接更可靠）
 DEFAULT_DIR = os.path.join(INSTALLER_DIR, "_audits")
 CONFIG_PATH = os.path.join(INSTALLER_DIR, "config.json")
 

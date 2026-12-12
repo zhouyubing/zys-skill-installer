@@ -142,6 +142,46 @@ class TestSecurityGuards(unittest.TestCase):
             shutil.rmtree(tmp, ignore_errors=True)
 
 
+class TestSelfLocating(unittest.TestCase):
+    """任意客户端布局下，技能根都应由「本技能所在位置」反推，而非写死某个客户端目录。"""
+
+    def _locate(self, *layout):
+        tmp = tempfile.mkdtemp(prefix="si-loc-")
+        try:
+            scripts = os.path.join(tmp, *layout, "scripts")
+            os.makedirs(scripts)
+            shutil.copy(os.path.join(SCRIPTS, "_paths.py"), os.path.join(scripts, "_paths.py"))
+            import subprocess
+            import sys
+            env = {k: v for k, v in os.environ.items()
+                   if k not in ("SKILLS_ROOT", "SKILL_HOME", "WORKBUDDY_HOME")}
+            r = subprocess.run([sys.executable, os.path.join(scripts, "_paths.py")],
+                               capture_output=True, text=True, env=env)
+            got = {}
+            for line in r.stdout.splitlines():
+                if "=" in line:
+                    k, v = line.split("=", 1)
+                    got[k.strip().split()[0]] = v.strip()
+            return os.path.realpath(tmp), got
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+    def test_workbuddy_layout(self):
+        tmp, got = self._locate(".workbuddy", "skills", "zys-skill-installer")
+        self.assertEqual(os.path.realpath(got["SKILLS_ROOT"]), os.path.realpath(os.path.join(tmp, ".workbuddy", "skills")))
+
+    def test_other_client_layout(self):
+        """豆包工作等客户端：.agents/skills。"""
+        tmp, got = self._locate(".agents", "skills", "zys-skill-installer")
+        self.assertEqual(os.path.realpath(got["SKILLS_ROOT"]), os.path.realpath(os.path.join(tmp, ".agents", "skills")))
+        self.assertEqual(os.path.realpath(got["DATA_HOME"]), os.path.realpath(os.path.join(tmp, ".agents")))
+
+    def test_grouped_layout(self):
+        """归集型：skills/<group>/<name> 应上溯到 skills。"""
+        tmp, got = self._locate(".agents2", "skills", "grp", "zys-skill-installer")
+        self.assertEqual(os.path.realpath(got["SKILLS_ROOT"]), os.path.realpath(os.path.join(tmp, ".agents2", "skills")))
+
+
 class TestPrecheckContract(unittest.TestCase):
     """卸载前体检是只读能力，至少要保证"不存在即报错、不误删"。"""
 

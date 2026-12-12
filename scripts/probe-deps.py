@@ -32,11 +32,12 @@ import sys
 import time
 
 HOME = os.path.expanduser("~")
-# 数据根：WORKBUDDY_HOME 优先，默认 ~/.workbuddy（与 run.sh 同一口径）
-DATA_HOME = os.environ.get("WORKBUDDY_HOME") or os.path.join(HOME, ".workbuddy")
+# 路径：技能根 / 数据根统一从 _paths 取（自我定位优先，不绑死任何客户端目录）
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import _paths  # noqa: E402
+SKILLS_ROOT, DATA_HOME = _paths.SKILLS_ROOT, _paths.DATA_HOME
 LOCALAPPDATA = os.environ.get("LOCALAPPDATA", os.path.join(HOME, "AppData", "Local"))
 MS_PW = os.path.join(LOCALAPPDATA, "ms-playwright")
-SKILLS_ROOT = os.path.join(DATA_HOME, "skills")
 # 解释器：WORKBUDDY_PYTHON 优先；托管 venv 默认路径可按平台回退
 PY_OVERRIDE = os.environ.get("WORKBUDDY_PYTHON", "").strip()
 VENV = PY_OVERRIDE or os.path.join(DATA_HOME, "binaries", "python", "envs", "default", "Scripts", "python.exe")

@@ -14,7 +14,7 @@ description_zh: 技能安装助手：从GitHub安装、审计、更新与卸载A
 description_en: Install, audit, update and cleanly uninstall Agent Skills from GitHub into ~/.workbuddy/skills, including collection grouping, dependency verification and rollback.
 display_name_en: ZYS Skill Installer
 slug: zys-skill-installer
-version: 1.11.0
+version: 1.12.0
 author: 周永三
 author_email: izhouyongsan@agent.qq.com
 author_url: https://zhouyongsan.cn
@@ -63,9 +63,14 @@ agent_created: true
    取 Windows 路径再 Read。
 5. **删除受平台 safe-delete 约束**：`rm -rf` / `Remove-Item` 对非空目录与目录联接会被拦 →
    用 Python `shutil.move` 移入回收目录，或 `os.rmdir` 只删联接本身（不动被指向的真实目录）。
-6. **解释器与数据根均可覆盖**：解释器按 `WORKBUDDY_PYTHON` → 托管 venv → `python3` → `python`
-   逐级回落；数据根默认 `~/.workbuddy`，用 `WORKBUDDY_HOME` 覆盖（`run.sh` 与各脚本同一口径）。
+6. **解释器按 `WORKBUDDY_PYTHON` → 托管 venv → `python3` → `python` 逐级回落**。
    `python` 命令通常**能解析**、只是缺依赖，故表述为「须指定解释器」，不要说成「没有 python」。
+7. **技能根与数据根：自我定位优先，不绑死任何客户端**。本技能可能被装进不同 Agent 客户端的技能目录
+   （WorkBuddy 的 `~/.workbuddy/skills`、其他客户端的 `.agents/skills` 等）。`scripts/_paths.py` 是唯一推导来源，
+   优先级为：`SKILLS_ROOT` 环境变量 → `SKILL_HOME` / `WORKBUDDY_HOME`（其下 `skills/`）→
+   **自我定位**（本技能所在目录的父目录；归集型 `skills/<group>/<name>/` 再上溯一层）→ 回落 `~/.workbuddy/skills`。
+   数据根（备份 / 台账 / 更新缓存）与技能根同源，两者不会指向不同客户端。
+   **不要**在脚本里写死 `~/.workbuddy`——那会让工具在其他客户端上管理错目录。
 
 > 懒人入口：本技能的 `run.sh` 已封装解释器与自检，见文末。
 
@@ -436,6 +441,16 @@ bash $R help origin                                                    # 透传 
 | `_audits/` | 本机产物默认落位（**已被 `.gitignore` 排除，禁止随包分发**） |
 
 ## 变更记录
+
+- **1.12.0（2026-12-12）**：**宿主无关化（self-locating）**——修复「技能根绑死 WorkBuddy」的缺陷。
+  此前 `run.sh` 与 5 个脚本把技能根写成 `<WORKBUDDY_HOME 或 ~/.workbuddy>/skills`，导致本技能装进
+  其他 Agent 客户端（如豆包工作的 `.agents/skills`）后，`doctor` 会扫到 WorkBuddy 那 151 个技能、
+  安装新技能也会落到 WorkBuddy 目录。改法：新增 `scripts/_paths.py` 作**路径推导单一来源**，
+  优先级 `SKILLS_ROOT` → `SKILL_HOME` / `WORKBUDDY_HOME` → **自我定位**（本技能所在目录的父目录，
+  归集型再上溯一层）→ 回落 `~/.workbuddy`；数据根（备份 / 台账 / 缓存）与技能根同源。脚本永远知道
+  自己在哪里，无需知道宿主叫什么。**对 WorkBuddy 现有环境零行为变化**（自我定位结果与原硬编码一致）。
+  另：`resolve` 的 `INSTALLER_DIR` 改用本技能实际目录（不再按名拼接）；`check_update.py` 单独分发时
+  取不到 `_paths` 会回落环境变量（它常被注入到别的技能 `scripts/`）。
 
 - **1.11.0（2026-12-12）**：**新增卸载前只读体检**（A 档）——`run.sh precheck --skill <名> [--json]`，
   回答「如果直接用技能面板卸载，会漏掉什么」。三段判定：① **服务端授权痕迹**（只扫代码文件里的

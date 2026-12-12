@@ -1,14 +1,37 @@
 #!/usr/bin/env bash
 # 技能安装助手 · 入口脚本（本机适配新增，不属于上游内容）
-# 作用：消除「每次手写 venv 绝对路径」；集中自检；子命令透传。
-# 本机路径一律由 WB_HOME 推导：环境变量可覆盖，默认 $HOME/.workbuddy
-# 迁移或换用户时零改动（不再硬编码任何用户名）
+# 作用：消除「每次手写解释器绝对路径」；集中自检；子命令透传。
+# 路径推导与 Python 侧同源（scripts/_paths.py）：**自我定位优先，不绑死任何客户端目录**。
 
 # 严格模式：未定义变量与管道失败即报错。
 # 刻意不启用 -e —— doctor 需逐项容错跑完七项，遇错即退会让"体检"失去意义。
 set -uo pipefail
 
-WB_HOME="${WORKBUDDY_HOME:-$HOME/.workbuddy}"
+SKILL_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd)"
+
+# 自我定位：技能目录的父目录（归集型 skills/<group>/<name> 再上溯一层）
+_SELF_ROOT="$(dirname "$SKILL_DIR")"
+if [ "$(basename "$_SELF_ROOT")" != "skills" ]; then
+  _GP="$(dirname "$_SELF_ROOT")"
+  [ "$(basename "$_GP")" = "skills" ] && _SELF_ROOT="$_GP"
+fi
+unset _GP
+
+# 技能根优先级：SKILLS_ROOT > SKILL_HOME/WORKBUDDY_HOME > 自我定位 > ~/.workbuddy
+if [ -n "${SKILLS_ROOT:-}" ]; then
+  SKILLS_ROOT="${SKILLS_ROOT%/}"
+  WB_HOME="$(dirname "$SKILLS_ROOT")"
+  ROOT_SOURCE="环境变量 SKILLS_ROOT"
+elif [ -n "${SKILL_HOME:-}" ] || [ -n "${WORKBUDDY_HOME:-}" ]; then
+  WB_HOME="${SKILL_HOME:-${WORKBUDDY_HOME}}"
+  WB_HOME="${WB_HOME%/}"
+  SKILLS_ROOT="$WB_HOME/skills"
+  ROOT_SOURCE="环境变量 SKILL_HOME / WORKBUDDY_HOME"
+else
+  SKILLS_ROOT="$_SELF_ROOT"
+  WB_HOME="$(dirname "$SKILLS_ROOT")"
+  ROOT_SOURCE="自我定位（本技能所在位置）"
+fi
 
 VENV_PY="${WORKBUDDY_PYTHON:-$WB_HOME/binaries/python/envs/default/Scripts/python.exe}"
 if [ ! -x "$VENV_PY" ]; then
@@ -18,8 +41,6 @@ if [ ! -x "$VENV_PY" ]; then
   done
   unset _c _p
 fi
-
-SKILL_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd)"
 
 SCRIPTS_DIR="$SKILL_DIR/scripts"
 DIFF="$SCRIPTS_DIR/diff-skills.py"
@@ -31,7 +52,6 @@ PROBE="$SCRIPTS_DIR/probe-deps.py"
 PRECHECK="$SCRIPTS_DIR/precheck-uninstall.py"
 BACKUPS_DIR="$WB_HOME/backups"
 AUDITS_DIR="$SKILL_DIR/_audits"
-SKILLS_ROOT="$WB_HOME/skills"
 CACHE="$WB_HOME/.skill-list-cache.json"
 
 usage() {
@@ -80,9 +100,12 @@ usage() {
 通用参数：--workspace <cwd>（默认当前目录）、--dir <路径>（强制落位）、--dry-run（预演）
 
 说明：
-  · WB_HOME = $WB_HOME（可用环境变量 WORKBUDDY_HOME 覆盖）
+  · SKILLS_ROOT = $SKILLS_ROOT（来源：$ROOT_SOURCE）
+  · WB_HOME = $WB_HOME（数据根：备份 / 台账 / 缓存）
   · VENV_PY = $VENV_PY（可用 WORKBUDDY_PYTHON 覆盖）
   · SKILL_DIR = $SKILL_DIR
+  · 换客户端（如豆包工作 .agents/skills）无需改配置：本技能会按自身位置自动定位技能根；
+    如需显式指定，设 SKILLS_ROOT 或 SKILL_HOME
   · 未匹配子命令时，参数原样交给 diff-skills.py（主能力）。
 EOF
 }

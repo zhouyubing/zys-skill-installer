@@ -69,6 +69,20 @@ bash ~/.workbuddy/skills/zys-skill-installer/run.sh doctor
 > **需要代理时**：设 `SKILL_HTTPS_PROXY=http://<host>:<port>`，脚本才会在默认通道失败后追加一次代理尝试。
 > **不设置则只走默认通道**——本技能不做隐式代理切换。
 
+### 装在其他 Agent 客户端
+
+本技能**不绑死 WorkBuddy 的目录**：它按**自身所在位置**反推技能根——装在 `~/.workbuddy/skills/` 就管 WorkBuddy，装在 `.agents/skills/` 就管该客户端，两端无需改配置。
+
+需要显式指定时：
+
+| 变量 | 作用 |
+| --- | --- |
+| `SKILLS_ROOT` | 直接指定技能根目录（最高优先） |
+| `SKILL_HOME` | 指定数据根，其下 `skills/` 即技能根 |
+| `WORKBUDDY_HOME` | 旧变量名，等价于 `SKILL_HOME`（保留兼容） |
+
+数据根（备份 / 台账 / 更新缓存）与技能根同源推导，**不会指向另一个客户端**。
+
 ---
 
 ## 常用命令

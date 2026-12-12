@@ -33,12 +33,13 @@ import time
 import zipfile
 
 # 数据根：WORKBUDDY_HOME 优先，默认 ~/.workbuddy（与 run.sh 同一口径）
-DATA_HOME = os.environ.get("WORKBUDDY_HOME") or os.path.join(os.path.expanduser("~"), ".workbuddy")
-SKILLS_ROOT = os.path.join(DATA_HOME, "skills")
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import _paths  # noqa: E402  路径推导单一来源（技能根/数据根，宿主无关）
+SKILLS_ROOT, DATA_HOME = _paths.SKILLS_ROOT, _paths.DATA_HOME
 BACKUPS = os.path.join(DATA_HOME, "backups")
 # 代理：仅当显式设置 SKILL_HTTPS_PROXY 时才启用第二通道；未设置则不做任何代理切换
 PROXY = os.environ.get("SKILL_HTTPS_PROXY", "").strip()
-HERE = os.path.dirname(os.path.abspath(__file__))
 SKIP_DIRS = {".git", "node_modules", "__pycache__", ".idea", ".vscode"}
 SKIP_FILES = {".skill-origin.json"}   # 本机元数据，不算本地自定义
 

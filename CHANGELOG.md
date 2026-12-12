@@ -5,6 +5,37 @@
 
 ---
 
+## v1.12.0 · 2026-12-12
+
+**性质**：minor——宿主无关化。修复「技能根绑死 WorkBuddy」，对其他客户端的用户是可用性修复。
+
+### 背景（缺陷）
+
+用户在豆包工作（技能目录 `.agents/skills`）全新安装本技能 v1.11.0 后反馈：`doctor` 扫到了 **151 个 WorkBuddy 技能**，且安装新技能默认会落到 WorkBuddy 目录。根因不是「没考虑非 WorkBuddy 客户端」，而是 v1.6.0 的可移植性改造把 `~/.workbuddy` 当成了**平台根**——它实际是**某一个客户端的根**。`run.sh` 甚至已经算出本技能所在位置（`SKILL_DIR`），却又用 `WB_HOME` 重推了一遍技能根。
+
+### 变更
+
+- **新增 `scripts/_paths.py`（路径推导单一来源）**：技能根优先级 `SKILLS_ROOT` 环境变量 → `SKILL_HOME` / `WORKBUDDY_HOME`（其下 `skills/`）→ **自我定位**（本技能所在目录的父目录；归集型 `skills/<group>/<name>/` 再上溯一层）→ 回落 `~/.workbuddy/skills`。数据根（备份 / 台账 / 更新缓存）与技能根同源推导，二者不会指向不同客户端。
+- **`run.sh` 重排路径推导**：先定位 `SKILL_DIR` → 反推 `SKILLS_ROOT` → 再推 `WB_HOME`；`usage` 增加「技能根来源」显示，并提示换客户端无需改配置。
+- **5 个脚本统一引用 `_paths`**：`artifact-ops.py` / `update-skill.py` / `probe-deps.py` / `resolve-artifact-dir.py` / `check_update.py`，删除各自的 `DATA_HOME = WORKBUDDY_HOME or ~/.workbuddy` 重复实现。
+- **`resolve` 的 `INSTALLER_DIR`** 改用 `_paths.SKILL_DIR`（本技能实际目录），不再按 `SKILLS_ROOT/zys-skill-installer` 拼名。
+- **`check_update.py` 兼容单独分发**：该脚本常被注入其他技能的 `scripts/`，那里没有 `_paths.py`，故取不到时回落 `WORKBUDDY_HOME` / `~/.workbuddy`。
+- **新增 3 条回归用例**：WorkBuddy 布局、其他客户端布局（`.agents/skills`）、归集布局，均断言技能根由自身位置反推。
+
+### 兼容性
+
+**对 WorkBuddy 现有环境零行为变化**：自我定位结果（`~/.workbuddy/skills`）与原硬编码一致，`SKILLS_ROOT` / `SKILL_HOME` / `WORKBUDDY_HOME` 三个环境变量的语义与优先级也保持向后兼容。
+
+### 验收
+
+- `scripts/_paths.py` 单跑：当前环境报「自我定位（本技能所在位置）」→ `SKILLS_ROOT = ~/.workbuddy/skills`，与旧行为一致。
+- 三种模拟布局（`.workbuddy/skills/`、`.agents/skills/`、`.agents/skills/grp/`）分别得到正确技能根与数据根。
+- 4 个脚本导入后 `SKILLS_ROOT` 均为 `~/.workbuddy/skills`；`check_update.cache_path()` 指向 `~/.workbuddy/.update-cache/`。
+- `bash run.sh` 首屏显示 `SKILLS_ROOT = …（来源：自我定位（本技能所在位置））`；`doctor` 退出码 0、无 `[ERR]`。
+- `python -m unittest discover -s tests -v` → **13 项全绿**（原 10 项 + 3 项自我定位）。
+
+---
+
 ## v1.11.0 · 2026-12-12
 
 **性质**：minor——新增「卸载前只读体检」（A 档）。不提供卸载命令，不改变任何既有子命令的行为。

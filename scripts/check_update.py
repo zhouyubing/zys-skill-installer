@@ -105,9 +105,17 @@ def vkey(v):
 
 
 def cache_path(sid: str) -> Path:
-    """缓存目录跟随数据根：WORKBUDDY_HOME 优先，默认 ~/.workbuddy。"""
-    root = os.environ.get("WORKBUDDY_HOME") or str(Path.home() / ".workbuddy")
-    return Path(root) / ".update-cache" / f"{sid}.json"
+    """缓存目录跟随数据根。
+
+    本脚本会被**单独复制**进其他技能的 `scripts/`，那里没有 `_paths.py`——
+    故优先复用（自我定位优先），取不到则回落环境变量 / `~/.workbuddy`。
+    """
+    try:
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        from _paths import DATA_HOME  # noqa: WPS433
+    except Exception:
+        DATA_HOME = os.environ.get("WORKBUDDY_HOME") or str(Path.home() / ".workbuddy")
+    return Path(DATA_HOME) / ".update-cache" / f"{sid}.json"
 
 
 def load_cache(sid: str):
