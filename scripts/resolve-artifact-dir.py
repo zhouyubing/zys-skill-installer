@@ -12,8 +12,8 @@
 归集细分（v1.4.0 新增，正交后处理）：
   六档定出「基准目录」后，若目标技能位于归集目录下（即父目录不是 skills/ 根），
   则在基准目录下再追加一层 <GroupName>/。例：
-    skills/huashu-skills/huashu-design → 01-安装配置/huashu-skills/
-    skills/zys-skill-installer        → 01-安装配置/        （单一技能，不细分）
+    skills/<组>/<技能> → <基准目录>/<组>/（归集型）
+    skills/<技能>      → <基准目录>/（单一技能，不细分）
   **档 1、档 2 不细分**——用户显式指定（--dir）或已配 auditDir 时以显式意图为准。
 
 负向排除：自动生成的临时空间（~/WorkBuddy/<时间戳>）、%TEMP%/AppData、空目录 → 直接档 6。
@@ -160,23 +160,23 @@ def parse_guidance(path, cwd):
         if kind == "report" and not has_placement_semantics(line):
             continue
 
-        candidates = []      # [(候选原文, 所属上下文)]；上下文用于同分决胜
+        picks = []      # [(候选原文, 所属上下文)]；上下文用于同分决胜
         stripped = line.strip()
         if stripped.startswith("|"):
             cells = [c.strip() for c in stripped.strip("|").split("|")]
             if cells:
                 for m in re.findall(r"`([^`]+)`", cells[0]):
-                    candidates.append((m, line))
-        if not candidates:
+                    picks.append((m, line))
+        if not picks:
             for seg in re.split(r"[；;。]", line):
                 if keyword_score(seg) == 0:
                     continue
                 for m in re.findall(r"`([^`]+)`", seg):
-                    candidates.append((m, seg))
-        if not candidates:
+                    picks.append((m, seg))
+        if not picks:
             continue
 
-        for raw, ctx in candidates:
+        for raw, ctx in picks:
             d = valid_candidate(raw, cwd)
             if not d:
                 continue

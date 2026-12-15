@@ -188,7 +188,7 @@ remotion-skills 11 / jinchenma-ip 2）。反证：`ima-skills` 内含子技能�
   归集目录本身可被递归发现，`name` 取自 frontmatter，与目录名无关，联接没有存在价值。
 - 已存在联接的，按以下顺序处置：先盘点（`link → target` 全量清单）、
   再逐条校验（`is_junction` + 目标确有 `SKILL.md`）、再删除联接（`os.rmdir` 只删链接）、
-  最后核对缓存无重名。清单与回退命令落 `~/.workbuddy/_recycle/<主题>_<日期>/`。
+  最后核对缓存无重名。清单与回退命令落 `<数据根>/_recycle/<主题>_<日期>/`。
 - 排查同类问题的最快判据：查缓存里 `name` 的重复计数，与 `skills` 根下的 junction 数是否相等。
 
 ### 附：组级 `SKILL.md` 不属于本坑，是另一种设计

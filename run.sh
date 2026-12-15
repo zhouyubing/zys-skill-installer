@@ -53,6 +53,39 @@ PRECHECK="$SCRIPTS_DIR/precheck-uninstall.py"
 BACKUPS_DIR="$WB_HOME/backups"
 AUDITS_DIR="$SKILL_DIR/_audits"
 CACHE="$WB_HOME/.skill-list-cache.json"
+RECYCLE_DIR="$WB_HOME/_recycle"
+MEMORY_DIR="$WB_HOME/memory"
+STATUS_FILE="$WB_HOME/.skill-update-status.json"
+
+paths_cmd() {
+  if [ "${1:-}" = "--json" ]; then
+    cat <<EOF
+{
+ "skills_root": "$SKILLS_ROOT",
+ "data_root": "$WB_HOME",
+ "skill_dir": "$SKILL_DIR",
+ "recycle_dir": "$RECYCLE_DIR",
+ "memory_dir": "$MEMORY_DIR",
+ "backups_dir": "$BACKUPS_DIR",
+ "cache": "$CACHE",
+ "status_file": "$STATUS_FILE",
+ "source": "$ROOT_SOURCE"
+}
+EOF
+    return 0
+  fi
+  cat <<EOF
+路径（均由本技能所在位置推导，来源：$ROOT_SOURCE）
+  SKILLS_ROOT = $SKILLS_ROOT
+  WB_HOME     = $WB_HOME
+  SKILL_DIR   = $SKILL_DIR
+  RECYCLE_DIR = $RECYCLE_DIR
+  MEMORY_DIR  = $MEMORY_DIR   ← 客户端私有结构，跨宿主不可假定存在
+  BACKUPS_DIR = $BACKUPS_DIR
+  CACHE       = $CACHE
+  STATUS_FILE = $STATUS_FILE
+EOF
+}
 
 usage() {
   cat <<EOF
@@ -78,6 +111,10 @@ usage() {
 依赖预检
   bash run.sh deps [--skill <name>] [--json] [--fast] [--scan-browsers]
                                        只读体检：可复用 / 需新装 / 预计新增体积（安装前跑一次）
+
+路径
+  bash run.sh paths [--json]           打印 技能根 / 数据根 / 回收区 / 时间线 / 备份 等实测路径
+                                       （文档中的 <技能根> <数据根> 以此输出为准，勿手写宿主路径）
 
 卸载前体检
   bash run.sh precheck --skill <name> [--json]
@@ -332,6 +369,11 @@ case "$cmd" in
   deps)
     shift; check_env; dep_check
     exec "$VENV_PY" "$PROBE" "$@"
+    ;;
+  paths)
+    shift
+    paths_cmd "$@"
+    exit $?
     ;;
   precheck)
     shift; check_env; dep_check

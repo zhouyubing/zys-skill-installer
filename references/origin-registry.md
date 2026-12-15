@@ -22,12 +22,12 @@
 
 ## 一、登记卡放在哪
 
-`~/.workbuddy/skills/<target>/.skill-origin.json`（与**目标**技能的 `SKILL.md` 同级）。
+`<技能根>/<target>/.skill-origin.json`（与**目标**技能的 `SKILL.md` 同级）。
 
 理由：随技能走 → 迁移/拷贝自带血缘；更新时 `cp -r …/.` 不会删它；`diff-skills.py` 会把它列为
 `local_only`，语义上正好是"本机自定义项，不要覆盖"。
 
-> 集合型目标技能：`~/.workbuddy/skills/<Group>/<target>/.skill-origin.json`。
+> 集合型目标技能：`<技能根>/<Group>/<target>/.skill-origin.json`。
 
 ## 二、字段表
 
@@ -39,6 +39,7 @@
 | `branch` | `main` / `master` | ✅ | 抓取分支 |
 | `commit` | 40 位 hash | ✅ | **基线锚点**，见 §三 |
 | `commitDate` | ISO 时间 | ○ | 上游该 commit 的日期（能取则取） |
+| `commitSource` | `ls-remote` / `proxy` / `api` / `manual` / `unknown` / `unreachable` | ○ | commit 来源。`origin` 失败时**串行重试 3 次 + GitHub API 兜底**；仍失败写 `unreachable`（`commit` 留空、`judge` 判 `NO_COMMIT`）——**重跑 `run.sh origin` 可补齐**，不补则不进更新台账 |
 | `method` | `zip` / `clone` / `junction` / `copy` | ✅ | 落地方式；`zip` 为默认 |
 | `installedAt` | ISO 时间 | ✅ | **本次动作**的发生时间，非市场安装时间 |
 | `fileCount` / `bytes` | 整数 | ✅ | 排除 `.git` `node_modules` `__pycache__` |
@@ -107,7 +108,7 @@ sha256sum "<本地技能目录>/README.md"      # 一致即锚定成功
 ## 五、更新时怎么用（v1.2 已实现）
 
 ```bash
-R=~/.workbuddy/skills/zys-skill-installer/run.sh
+R=<技能根>/zys-skill-installer/run.sh
 bash $R check  --skill <名>        # 只读：commit 级判定，零下载
 bash $R check  --all               # 只读：批量体检（仅对有登记卡的技能发起请求，串行）
 bash $R update --skill <名>        # 计划模式：打印覆盖/新增/本地独有，不写盘
@@ -122,7 +123,7 @@ bash $R update --skill <名> --yes  # 执行
 | 2 下载 | `branch` | `codeload` ZIP → 解压到系统临时目录 | 中止，零改动 |
 | 3 比对 | — | 相对路径 + md5：`changed / repo_added / local_only`（忽略 `.skill-origin.json`） | — |
 | 4 计划 | — | 打印张数与变更示例；`localPatches` / `local_only` 单独列 | 未 `--yes` 即止 |
-| 5 备份 | — | `~/.workbuddy/backups/<repo>-<时间戳>/` 全量副本 | **备份失败即中止** |
+| 5 备份 | — | `<数据根>/backups/<repo>-<时间戳>/` 全量副本 | **备份失败即中止** |
 | 6 覆盖 | — | 逐文件 `copy2`，**保留** `local_only` | — |
 | 7 复验 | — | 重跑比对，`changed + repo_added` 必须为 0 | 报错并指向备份 |
 | 8 回写 | `commit` / `installedAt` / `updatedAt` / `previousCommit` / `skillMdSha256` / `fileCount` / `bytes` | 就地更新登记卡 | — |

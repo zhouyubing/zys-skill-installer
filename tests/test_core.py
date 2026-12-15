@@ -13,6 +13,7 @@
 """
 import importlib.util
 import os
+import pathlib
 import shutil
 import tempfile
 import unittest
@@ -180,6 +181,84 @@ class TestSelfLocating(unittest.TestCase):
         """归集型：skills/<group>/<name> 应上溯到 skills。"""
         tmp, got = self._locate(".agents2", "skills", "grp", "zys-skill-installer")
         self.assertEqual(os.path.realpath(got["SKILLS_ROOT"]), os.path.realpath(os.path.join(tmp, ".agents2", "skills")))
+
+
+class TestDocsNoHostPath(unittest.TestCase):
+    """v1.12.1：文档不得把宿主路径写成「运行时落位」——代码宿主无关了，文档也要。
+
+    允许出现 `~/.workbuddy` 的只有说明性语境（举例 / 回落默认 / 「不要手写」警示）与变更记录区。
+    """
+
+    ALLOW = ("WorkBuddy 为", "WorkBuddy 即", "WorkBuddy 的", "on WorkBuddy",
+             "不要手写", "不要**在脚本", "→ 回落")
+
+    def test_no_runtime_host_path_in_docs(self):
+        root = pathlib.Path(ROOT)
+        targets = [root / "SKILL.md"] + sorted((root / "references").glob("*.md"))
+        bad = []
+        for f in targets:
+            lines = f.read_text(encoding="utf-8").splitlines()
+            end = len(lines)
+            if f.name == "SKILL.md":
+                for i, l in enumerate(lines):
+                    if l.startswith("## 变更记录"):
+                        end = i
+                        break
+            for i, line in enumerate(lines[:end], 1):
+                if "~/.workbuddy" in line and not any(k in line for k in self.ALLOW):
+                    bad.append(f"{f.name}:{i}  {line.strip()[:80]}")
+        self.assertEqual(bad, [], "以下文档行把宿主路径写成了运行时落位：\n" + "\n".join(bad))
+
+
+class TestOriginRetry(unittest.TestCase):
+    """v1.12.1：origin 取 commit 需串行重试 + API 兜底，而不是一次失败即弃。"""
+
+    def setUp(self):
+        self.mod = load("artifact-ops.py")
+        self._real_run = self.mod.subprocess.run
+        self._real_api = self.mod._api_branch_commit
+
+    def tearDown(self):
+        self.mod.subprocess.run = self._real_run
+        self.mod._api_branch_commit = self._real_api
+
+    def _stub_run(self, ok_at):
+        calls = {"n": 0}
+        class R:
+            def __init__(self, rc, out=""):
+                self.returncode = rc
+                self.stdout = out
+                self.stderr = ""
+        def fake(cmd, **kw):
+            calls["n"] += 1
+            if calls["n"] < ok_at:
+                return R(1)
+            return R(0, "abc123def456\trefs/heads/main\n")
+        self.mod.subprocess.run = fake
+        return calls
+
+    def test_retries_until_success(self):
+        calls = self._stub_run(ok_at=3)
+        sha, src = self.mod.ls_remote("https://github.com/o/r", "main", attempts=3, retry_gap=0)
+        self.assertEqual((sha, src), ("abc123def456", "ls-remote"))
+        self.assertEqual(calls["n"], 3)
+
+    def test_api_fallback_after_retries(self):
+        self._stub_run(ok_at=99)
+        self.mod._api_branch_commit = lambda repo, br: "sha-from-api"
+        sha, src = self.mod.ls_remote("https://github.com/o/r", "main", attempts=3, retry_gap=0, allow_api=True)
+        self.assertEqual((sha, src), ("sha-from-api", "api"))
+
+    def test_unreachable_when_all_fail(self):
+        self._stub_run(ok_at=99)
+        self.mod._api_branch_commit = lambda repo, br: ""
+        sha, src = self.mod.ls_remote("https://github.com/o/r", "main", attempts=3, retry_gap=0, allow_api=True)
+        self.assertEqual((sha, src), ("", "unreachable"))
+
+    def test_single_attempt_keeps_unknown(self):
+        self._stub_run(ok_at=99)
+        sha, src = self.mod.ls_remote("https://github.com/o/r", "main")
+        self.assertEqual((sha, src), ("", "unknown"))
 
 
 class TestPrecheckContract(unittest.TestCase):

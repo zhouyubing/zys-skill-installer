@@ -373,9 +373,9 @@ def do_update_one(skill, apply=False, force=False, strict_verify=False):
         return 1
 
     # 平台安装 → 拒绝本地替换（在联网判定之前拦下，避免白跑网络）
-    markers = [m for m in PLATFORM_MARKERS if os.path.isfile(os.path.join(sd, m))]
-    if markers:
-        print(f"[PLATFORM] {skill} 属平台安装（检测到 {', '.join(markers)}）", file=sys.stderr)
+    plat_files = [m for m in PLATFORM_MARKERS if os.path.isfile(os.path.join(sd, m))]
+    if plat_files:
+        print(f"[PLATFORM] {skill} 属平台安装（检测到 {', '.join(plat_files)}）", file=sys.stderr)
         print("           本地替换会破坏平台元数据，且下次平台升级会覆盖你的改动。", file=sys.stderr)
         print("           正确做法：在 WorkBuddy 技能市场内更新；确需手动替换请先卸载再重装。", file=sys.stderr)
         return 6

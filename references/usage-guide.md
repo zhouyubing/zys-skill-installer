@@ -117,7 +117,7 @@
 ## 七、命令入口
 
 ```bash
-R=~/.workbuddy/skills/zys-skill-installer/run.sh
+R=<技能根>/zys-skill-installer/run.sh
 bash $R guide scaffold --skill <名> [--repo <url>] [--commit <hash>]   # 生成骨架（已存在则跳过）
 bash $R guide refresh  --skill <名>                                    # 只刷锚点（commit / 最后刷新）
 bash $R guide impact   --skill <名> --old <hash> --new <hash> --files a,b,c   # 更新影响摘要

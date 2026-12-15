@@ -1,7 +1,7 @@
 ---
 name: zys-skill-installer
 description: |
-  从 GitHub 安装 Agent Skills 到 ~/.workbuddy/skills/ 的标准化工作流。
+  从 GitHub 安装 Agent Skills 到当前客户端技能目录（WorkBuddy 为 ~/.workbuddy/skills）的标准化工作流。
   覆盖：仓库侦察、codeload 下载、静态安全审计（P0/P1/P2）、运行时依赖核查、
   外部二进制与外部 API 兼容性判定、单一技能直装、多子技能集合的「归集目录」安装、
   已装技能的上游同步更新、完整卸载回退。
@@ -11,10 +11,10 @@ description: |
 display_name: 技能安装助手
 displayName: 技能安装助手
 description_zh: 技能安装助手：从GitHub安装、审计、更新与卸载Agent Skills的全流程助手：仓库侦察、codeload下载、安全审计分级、依赖核查、集合归集安装、上游同步与完整回退。
-description_en: Install, audit, update and cleanly uninstall Agent Skills from GitHub into ~/.workbuddy/skills, including collection grouping, dependency verification and rollback.
+description_en: Install, audit, update and cleanly uninstall Agent Skills from GitHub into the current client's skills directory (e.g. ~/.workbuddy/skills on WorkBuddy), including collection grouping, dependency verification and rollback.
 display_name_en: ZYS Skill Installer
 slug: zys-skill-installer
-version: 1.12.0
+version: 1.12.1
 author: 周永三
 author_email: izhouyongsan@agent.qq.com
 author_url: https://zhouyongsan.cn
@@ -37,7 +37,10 @@ agent_created: true
 # 技能安装助手（ZYS Skill Installer）
 
 把 GitHub 上的 Agent Skills（单技能或含多个子技能的集合）安全装进
-`~/.workbuddy/skills/`。核心原则：**先审计、后安装；集合归集，但不在根目录建联接**。
+当前客户端的**技能根**（WorkBuddy 即 `~/.workbuddy/skills/`；实值用 `bash run.sh paths` 打印）。核心原则：**先审计、后安装；集合归集，但不在根目录建联接**。
+
+> **路径占位约定**：本文与 `references/` 里的 `<技能根>`、`<数据根>` 均为占位符——**以 `bash run.sh paths` 输出的
+> `SKILLS_ROOT` / `WB_HOME` 为准**。不要手写 `~/.workbuddy/…`（非 WorkBuddy 宿主上那是另一个客户端的目录树）。
 
 ## 何时使用
 
@@ -146,14 +149,14 @@ bash run.sh deps --skill <目标技能>     # 加 --fast 跳过浏览器真实�
 ### 5. 安装策略
 
 **原子落地（两种策略都适用）**：先在 `<当前工作空间>/00-临时处理/skill-audit-<repo>-<时间戳>/`
-完成下载、解压、审计、校验，**通过后再整体移入** `~/.workbuddy/skills/`。
+完成下载、解压、审计、校验，**通过后再整体移入** `<技能根>/`。
 不要直接往目标目录里写——目录监听会看到「目录已存在但 `SKILL.md` 未就位」的中间态，技能面板闪现空条目。
 
-**单一独立技能** → 直接复制到 `~/.workbuddy/skills/<skill-name>/`。
+**单一独立技能** → 直接复制到 `<技能根>/<skill-name>/`。
 
 **多子技能集合** → **归集目录方案**：
 
-1. 建归集文件夹：`~/.workbuddy/skills/<GroupName>/`（如 `baoyu-skills`、`Career-Skills-Factory`）。
+1. 建归集文件夹：`<技能根>/<GroupName>/`（如 `baoyu-skills`、`Career-Skills-Factory`）。
 2. 用 Python `shutil.copytree` 把每个子技能目录（含 `SKILL.md`）复制进去。
    - 根级 `SKILL.md`（工厂/总控类）需「包一层」：`GroupName/<name>/SKILL.md` + 其 `references/`。
    - 跳过重复子集（如 `examples/` 是某套件的子集）。
@@ -190,10 +193,10 @@ bash run.sh deps --skill <目标技能>     # 加 --fast 跳过浏览器真实�
 
 ```bash
 # a) 结构可达：每个子技能经归集目录可读到 SKILL.md
-for d in ~/.workbuddy/skills/<GroupName>/*/; do [ -f "$d/SKILL.md" ] && echo "OK $(basename $d)" || echo "FAIL $d"; done
+for d in <技能根>/<GroupName>/*/; do [ -f "$d/SKILL.md" ] && echo "OK $(basename $d)" || echo "FAIL $d"; done
 
 # b) 无重复注册：同一 name 只应有一条
-python -c "import json,collections,os;d=json.load(open(os.path.expanduser('~/.workbuddy/.skill-list-cache.json'),encoding='utf-8'));c=collections.Counter(r['name'] for r in d['results']);print([k for k,v in c.items() if v>1] or '无重名')"
+python -c "import json,collections,os;d=json.load(open(os.path.expanduser('<数据根>/.skill-list-cache.json'),encoding='utf-8'));c=collections.Counter(r['name'] for r in d['results']);print([k for k,v in c.items() if v>1] or '无重名')"
 ```
 
 ### 7. 留痕与清理（装完必做，缺一即视为未完成）
@@ -205,7 +208,7 @@ python -c "import json,collections,os;d=json.load(open(os.path.expanduser('~/.wo
 | **来源登记卡** | `<目标技能>/.skill-origin.json`（与目标 `SKILL.md` 同级） | 仓库 / 分支 / **commit** / 安装时刻 / 文件数 / SHA256 | `run.sh origin --skill <名> --repo <url>` |
 | **安全审计报告** | 按 1–6 档判定（见 `references/artifact-placement.md`） | P0/P1/P2、四类命中、依赖状态表 | `run.sh audit --skill <名> --verdict P2` |
 | **安装记录** | **与审计报告同目录**，同名不同缀 | 每次 install / update / uninstall 追加一条 | `run.sh record --skill <名> --action install` |
-| **时间线指针** | `~/.workbuddy/memory/YYYY-MM-DD.md` | **一行**：动作 + commit + 报告路径 | 手写 |
+| **时间线指针** | `<数据根>/memory/YYYY-MM-DD.md` | **一行**：动作 + commit + 报告路径 | 手写 |
 
 > **归集型技能会多一层组名子目录**：技能位于 `skills/<Group>/<name>` 时，报告与记录落到
 > `<基准目录>/<Group>/`（如 `01-安装配置/huashu-skills/`）；单一技能不建这一层。
@@ -271,7 +274,7 @@ bash $R precheck --skill <名> --json   # 程序可读，便于归档
 1. **先列清单给用户确认**（涉授权撤销，属对外动作）；
 2. **优先走技能自带 `uninstall.sh`**（内部调 `logout` 撤销服务端授权，是官方路径）；
 3. **独立复核**，不要只信脚本自报：`node <cli> logout` / `get-user-info` 应返回 `code:-103` 未登录；
-4. 技能目录与配置目录一并 `shutil.move` 到 `~/.workbuddy/_recycle/<name>_<时间戳>/`；
+4. 技能目录与配置目录一并 `shutil.move` 到 `<数据根>/_recycle/<name>_<时间戳>/`；
 5. 残留核查：技能库、`~/.<name>` 旧版目录、旧版全局命令、工作区临时产物。
 
 > 审计报告与安装记录**不随技能移动**（留痕应留存）；只需把它们的路径登记进 `_recycle` 清单。
@@ -286,7 +289,7 @@ bash $R precheck --skill <名> --json   # 程序可读，便于归档
 分三层：**看全局（status）→ 判单个（check）→ 改文件（update）**。
 
 ```bash
-R=~/.workbuddy/skills/zys-skill-installer/run.sh
+R=<技能根>/zys-skill-installer/run.sh
 
 # ① 台账：全量版本状态一屏看完
 bash $R status --refresh                    # 联网体检并落盘（首次必须先跑）
@@ -386,7 +389,7 @@ bash $R update --group <GroupName> --yes    # 整组逐个更新 + 汇总表
 ## 工具入口
 
 ```bash
-R=~/.workbuddy/skills/zys-skill-installer/run.sh
+R=<技能根>/zys-skill-installer/run.sh
 
 bash $R origin  --skill <名> --repo <url> --branch main --verdict P2   # 来源登记卡（自动取 commit）
 bash $R audit   --skill <名> --repo <url> --commit <hash> --verdict P2 # 安全审计报告
@@ -398,6 +401,7 @@ bash $R update  --skill <名> [--yes]                                   # 执行
 bash $R guide   scaffold|refresh|impact|path --skill <名>               # 使用指南（生成/刷锚点/影响/路径）
 bash $R deps    --skill <名> [--fast] [--json]                         # 只读依赖预检（安装前跑）
 bash $R precheck --skill <名> [--json]                                 # 卸载前只读体检：面板会漏什么
+bash $R paths   [--json]                                               # 打印 技能根/数据根/回收区/时间线 实测路径
 bash $R doctor                                                         # 七项自检
 bash $R diff    --local <本地> --repo <上游>                             # 逐文件 md5 比对
 bash $R help origin                                                    # 透传 --help
@@ -441,6 +445,20 @@ bash $R help origin                                                    # 透传 
 | `_audits/` | 本机产物默认落位（**已被 `.gitignore` 排除，禁止随包分发**） |
 
 ## 变更记录
+
+- **1.12.1（2026-12-15）**：**文档去宿主硬编码 + `origin` 取 commit 加重试**（多客户端测试反馈处置）。
+  ① **文档不再写死 `~/.workbuddy`**：`SKILL.md`（安装落位 / 时间线指针 / `_recycle` / 入口 `R=` / 重名自检命令）
+  与 `references/` 5 个文件共 25 处改为 `<技能根>` / `<数据根>` 占位，顶部加“以 `run.sh paths` 为准”约定；
+  description / description_en 改为“当前客户端技能目录（WorkBuddy 为 `~/.workbuddy/skills`）”。
+  ② **新增 `run.sh paths [--json]`**：打印 `SKILLS_ROOT / WB_HOME / SKILL_DIR / RECYCLE_DIR / MEMORY_DIR /
+  BACKUPS_DIR / CACHE / STATUS_FILE` 实值与来源，文档里的占位符以此为准。
+  ③ `precheck` 的复核残留提示改用实测 `SKILLS_ROOT`。
+  ④ **`ls_remote` 参数化**：`attempts / retry_gap / allow_api`；单次超时 45s → **20s**；`origin` 传
+  `attempts=3, allow_api=True`（轮间 2s，串行）→ 仍失败走 GitHub API 兜底，仍失败写 `unreachable`
+  （原为一次失败即 `unknown`）；`judge` 保持单轮不受影响。取不到 commit 时在 stderr 醒目提示
+  「NO_COMMIT、重跑 `origin` 可补齐」。`origin-registry.md` 字段表补 `commitSource` 枚举。
+  ⑤ **新增两条回归**：文档断言（运行时落位语境不得出现 `~/.workbuddy`，白名单放举例/警示/变更记录）、
+  `origin` 重试与 API 兜底桩。
 
 - **1.12.0（2026-12-12）**：**宿主无关化（self-locating）**——修复「技能根绑死 WorkBuddy」的缺陷。
   此前 `run.sh` 与 5 个脚本把技能根写成 `<WORKBUDDY_HOME 或 ~/.workbuddy>/skills`，导致本技能装进

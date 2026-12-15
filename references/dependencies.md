@@ -53,7 +53,7 @@ ms-playwright/chromium-1234 存在 → 可复用（0 新增）
 
 - **瘦身 ffmpeg 不能冒充通用 ffmpeg**：`ms-playwright/ffmpeg-1011` 是 `--disable-everything` 构建，
   只有 mjpeg / vp8 / webm，**没有 H.264、没有 AAC、没有 MP4**（坑 10）。
-- **已装但未入 PATH**：ffmpeg 装在 `~/.workbuddy/binaries/ffmpeg` 时，当前进程不会立刻继承注册表 PATH；
+- **已装但未入 PATH**：ffmpeg 装在 `<数据根>/binaries/ffmpeg` 时，当前进程不会立刻继承注册表 PATH；
   探针会标「已装但未入当前 PATH」，重启客户端或临时 `export PATH` 后生效——**不要据此判定"缺失"**。
 
 ---
@@ -68,7 +68,7 @@ grep -rn "^import \|^from " *.py
 "$VENV" -m pip list          # 对照是否已装
 ```
 
-- 一律装在**隔离 venv**（`~/.workbuddy/binaries/python/envs/default/`），**绝不全局 `pip install`**。
+- 一律装在**隔离 venv**（`<数据根>/binaries/python/envs/default/`），**绝不全局 `pip install`**。
 - 本机 venv 已有（实测）：`pillow` / `pymupdf` / `pypdf` / `pypdfium2` / `reportlab` / `openpyxl`。
 - ⚠️ 不要把包装进基础环境：`pyvenv.cfg` 的 `include-system-site-packages = false` 是**隔离设计**，
   母体只当「解释器 + pip」的干净底座，升级 Python 不牵连已装包。
@@ -91,7 +91,7 @@ which pdftotext pdfinfo pdftoppm ffmpeg 2>/dev/null
 - 落位 **4 个组件共 703MB**：`chromium-1234` 428M + `chromium_headless_shell-1234` 272M
   + `ffmpeg-1011` 3.4M + `winldd-1007` 260K；
 - 本机网络下耗时 **48m23s**；
-- 位置在默认用户目录 `%LOCALAPPDATA%\ms-playwright\`，**不在** `~/.workbuddy/binaries/`；
+- 位置在默认用户目录 `%LOCALAPPDATA%\ms-playwright\`，**不在** `<数据根>/binaries/`；
 - 一律 `run_in_background`，**不要在会话中等它**。
 
 **判「慢」还是「卡」的唯一可靠方法**：不看进度条、不看后台输出，直接查落盘产物——
@@ -143,10 +143,10 @@ which pdftotext pdfinfo pdftoppm ffmpeg 2>/dev/null
 
 | 层 | 作用 |
 | --- | --- |
-| `~/.workbuddy/binaries/<tool>/<version>/` | 真实目录，与 PortableGit / node / python 同口径 |
+| `<数据根>/binaries/<tool>/<version>/` | 真实目录，与 PortableGit / node / python 同口径 |
 | `.../<tool>/current` → 版本目录（junction） | **版本轮换只重指它**，其余层永不改动 |
 | `~/bin`（即 `%USERPROFILE%\bin`）→ `current\...\bin`（junction） | **立即生效入口** |
-| 注册表用户 PATH 追加 `.../current/.../bin` | 保险层（重启后生效），原值先备份到 `~/.workbuddy/backups/` |
+| 注册表用户 PATH 追加 `.../current/.../bin` | 保险层（重启后生效），原值先备份到 `<数据根>/backups/` |
 
 ### 核心技巧：~/bin 不存在，正好利用
 
@@ -224,7 +224,7 @@ qwen-image `multimodal-generation/generation` 同步），为后续适配提供�
   （说明改动量、偏离上游的代价、上游更新后须重施）；② 采购/注册上游默认服务所需 Key
   （说明成本与网络前提）；③ 用降级用法。改造是「重大改动」，须先讨论确认再动手。
 - 若判定要改造，**新增后端分支**而非修改现有分支，以保留上游代码完整性；
-  改造前备份原件到 `~/.workbuddy/backups/<skill>-<时间戳>/`，**原件与改造版都要留**。
+  改造前备份原件到 `<数据根>/backups/<skill>-<时间戳>/`，**原件与改造版都要留**。
 - **改造后两条模式都要实测**：若技能存在「有输入 / 无输入」两条分支
   （如配图技能的「有参考图 / 无参考图」），只测一条会漏掉模式切换缺陷。
   验收标准：每条分支各跑一次真实调用 + 产物经**视觉复核** + 日志参数（模型、尺寸）与预期一致。

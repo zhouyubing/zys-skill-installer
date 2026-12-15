@@ -141,18 +141,18 @@ def main():
     key = name.replace("zys-", "").lower()
     group = os.path.basename(os.path.dirname(sd.rstrip("\\/")))
     gkey = group.lower().replace("-skills", "") if group and group != "skills" else ""
-    candidates = []
+    hit_dirs = []
     for seg in sorted(home_segs):
         p = os.path.join(HOME, seg.replace("/", os.sep).replace("\\", os.sep))
         if not os.path.isdir(p):
             continue
         low = seg.lower()
         own = key in low or (gkey and gkey in low)
-        candidates.append((p, "专属" if own else "依赖"))
+        hit_dirs.append((p, "专属" if own else "依赖"))
     for guess in (f".{name}", f".{name.replace('zys-', '')}"):
         p = os.path.join(HOME, guess)
-        if os.path.isdir(p) and not any(c[0] == p for c in candidates):
-            candidates.append((p, "专属"))
+        if os.path.isdir(p) and not any(c[0] == p for c in hit_dirs):
+            hit_dirs.append((p, "专属"))
 
     data = {
         "skill": name,
@@ -163,7 +163,7 @@ def main():
         "origin": {k: origin.get(k) for k in ("repo", "branch", "commit", "installedAt") if origin.get(k)},
         "platformInstalled": bool(platform),
         "authHits": [{"file": f, "line": l, "kind": k, "snippet": s} for f, l, k, s in auth_hits],
-        "outsideDirs": [{"path": p, "why": w} for p, w in candidates],
+        "outsideDirs": [{"path": p, "why": w} for p, w in hit_dirs],
         "homeRefs": sorted(home_segs),
     }
 
@@ -194,8 +194,8 @@ def main():
         print("   未在代码中发现授权相关调用（纯本地技能，此项可略）")
 
     print("\n③ 技能目录之外的数据（面板不会清理）")
-    own = [c for c in candidates if c[1] == "专属"]
-    dep = [c for c in candidates if c[1] == "依赖"]
+    own = [c for c in hit_dirs if c[1] == "专属"]
+    dep = [c for c in hit_dirs if c[1] == "依赖"]
     if own:
         for p, _ in own:
             try:
@@ -213,7 +213,7 @@ def main():
                       f"卸载不该清它（此处仅提示依赖关系）")
             except OSError:
                 print(f"   [依赖] {p} → 仅提示依赖关系，勿清")
-    if not candidates:
+    if not hit_dirs:
         print("   未发现（家目录下无同名或代码引用的目录）")
     elif not own:
         print("   结论：无本技能专属目录，删技能目录即可（上面仅列出被依赖的外部工具）")
@@ -243,7 +243,7 @@ def main():
     if own:
         print(f"   {step}) 复核残留：{', '.join(c[0] for c in own)}")
     else:
-        print(f"   {step}) 复核残留：ls ~/.workbuddy/skills/ | grep {name}")
+        print(f"   {step}) 复核残留：ls \"{ops.SKILLS_ROOT}\" | grep {name}")
 
     print("\n本体检为只读，未做任何改动。")
     return 0

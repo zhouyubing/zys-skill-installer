@@ -20,6 +20,8 @@ import re
 import shutil
 import subprocess
 import sys
+import time
+import urllib.request
 import datetime
 
 # 路径：技能根 / 数据根统一从 _paths 取（自我定位优先，不绑死任何客户端目录）
@@ -92,20 +94,47 @@ def sha256_file(path):
     return h.hexdigest()
 
 
-def ls_remote(repo, branch):
-    """取上游 head commit。默认通道失败后，仅当设置了 SKILL_HTTPS_PROXY 才走代理。返回 (commit, source)。"""
+def _api_branch_commit(repo, branch):
+    """API 兜底：GET /repos/<o>/<r>/commits/<branch>（匿名 60/h；403 限流按失败处理）。"""
+    m = re.match(r"^https?://github\.com/([^/]+)/([^/]+?)(?:\.git)?/?$", repo or "")
+    if not m:
+        return ""
+    url = f"https://api.github.com/repos/{m.group(1)}/{m.group(2)}/commits/{branch}"
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": "zys-skill-installer"})
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            return (json.loads(resp.read().decode("utf-8")) or {}).get("sha", "")
+    except Exception:
+        return ""
+
+
+def ls_remote(repo, branch, attempts=1, retry_gap=2.0, allow_api=False):
+    """取上游 head commit。
+
+    默认只试一轮（`judge` 等高频调用保持轻量）；`origin` 传 attempts=3 + allow_api=True：
+    串行重试 + 轮间间隔，仍失败再走 GitHub API 兜底（与 SKILL.md 前置第 3 条口径一致：
+    该通道偶发失败、重试可达，禁止并发）。
+    失败来源：`unknown`（单轮未拿到）或 `unreachable`（重试 + API 兜底均失败）。
+    """
     cmd = ["git", "ls-remote", repo, f"refs/heads/{branch}"]
-    attempts = [("ls-remote", None)]
+    envs = [("ls-remote", None)]
     if PROXY:
-        attempts.append(("proxy", dict(os.environ, HTTPS_PROXY=PROXY, HTTP_PROXY=PROXY)))
-    for source, env in attempts:
-        try:
-            r = subprocess.run(cmd, capture_output=True, text=True, timeout=45, env=env)
-        except (OSError, subprocess.TimeoutExpired):
-            continue
-        if r.returncode == 0 and r.stdout.strip():
-            return r.stdout.split()[0].strip(), source
-    return "", "unknown"
+        envs.append(("proxy", dict(os.environ, HTTPS_PROXY=PROXY, HTTP_PROXY=PROXY)))
+    for i in range(max(1, attempts)):
+        for source, env in envs:
+            try:
+                r = subprocess.run(cmd, capture_output=True, text=True, timeout=20, env=env)
+            except (OSError, subprocess.TimeoutExpired):
+                continue
+            if r.returncode == 0 and r.stdout.strip():
+                return r.stdout.split()[0].strip(), source
+        if i + 1 < attempts:
+            time.sleep(retry_gap)
+    if allow_api:
+        sha = _api_branch_commit(repo, branch)
+        if sha:
+            return sha, "api"
+    return "", ("unreachable" if (attempts > 1 or allow_api) else "unknown")
 
 
 def header_block(skill, skill_path, commit, tier_reason, workspace):
@@ -179,7 +208,7 @@ def cmd_origin(a):
 
     commit, commit_source = a.commit or "", "manual"
     if not commit and a.repo:
-        commit, commit_source = ls_remote(a.repo, a.branch)
+        commit, commit_source = ls_remote(a.repo, a.branch, attempts=3, allow_api=True)
 
     count, size = dir_stats(skill_dir)
     sk = os.path.join(skill_dir, "SKILL.md")
@@ -214,7 +243,14 @@ def cmd_origin(a):
         print(json.dumps(data, ensure_ascii=False, indent=1))
     else:
         print(f"来源登记卡：{p}")
-        print(f"  commit：{commit or '未知'}（来源 {commit_source}）")
+        if commit:
+            print(f"  commit：{commit}（来源 {commit_source}）")
+        else:
+            print(f"  commit：未知（来源 {commit_source}）", file=sys.stderr)
+            print("  ⚠️ 未取到 commit（已串行重试 3 次 + API 兜底仍失败）：该技能在更新台账中会显示 "
+                  "NO_COMMIT（无更新依据），无法进入更新管理。\n"
+                  f"     请稍后重跑：bash run.sh origin --skill {a.skill} --repo {a.repo} 补齐 commit。",
+                  file=sys.stderr)
         print(f"  文件 {count} 个 / {size} B　SKILL.md sha256={sha[:16]}…")
         print(f"  落位判定：档 {r['tier']} → {r['dir']}")
         print(f"            {r['reason']}")
